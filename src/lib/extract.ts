@@ -248,6 +248,31 @@ type ExtractInput =
   | { kind: "audio"; data: string; mimeType: string }
   | { kind: "text"; text: string };
 
+/**
+ * Default model, pinned deliberately.
+ *
+ * gemini-2.5-flash is gone — the API returns 404 "no longer available to new
+ * users" for keys issued after its retirement, which is a confusing failure to
+ * hit the night before a demo.
+ *
+ * Of what is left, 3.5-flash answers this prompt in about 1.7 seconds against
+ * 3.6-flash's 6.6, because 3.5 still lets thinking be switched off and the
+ * Gemini 3.x line does not. Extraction is a reading task with the answer key
+ * already in the prompt, so the thinking buys nothing and the buyer spends the
+ * difference watching a spinner.
+ *
+ * An alias like gemini-flash-latest would silently move under us between the
+ * build and the demo, so this is a fixed version.
+ */
+const DEFAULT_MODEL = "gemini-3.5-flash";
+
+/** Models on the Gemini 3.x line reject thinkingBudget outright, with a bare
+ *  400 INVALID_ARGUMENT that says nothing about which argument. */
+function isInvalidArgument(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err);
+  return message.includes("INVALID_ARGUMENT") || message.includes('"code":400');
+}
+
 async function run(
   input: ExtractInput,
   catalog: Catalog,
@@ -261,25 +286,38 @@ async function run(
         ]
       : [{ text: `Extract the purchase request from this message:\n\n${input.text}` }];
 
+  const model = process.env.GEMINI_MODEL || DEFAULT_MODEL;
+  const config = {
+    systemInstruction: systemInstruction(catalog) + priorBlock(prior),
+    responseMimeType: "application/json",
+    responseSchema,
+    // Extraction is a reading task, not a reasoning one. Temperature 0 keeps a
+    // re-run of the same audio from landing on a different farmer.
+    temperature: 0,
+  };
+
+  const client = getClient();
+  const contents = [{ role: "user", parts }];
+
   let response;
   try {
-    response = await getClient().models.generateContent({
-      model: process.env.GEMINI_MODEL || "gemini-2.5-flash",
-      contents: [{ role: "user", parts }],
-      config: {
-        systemInstruction: systemInstruction(catalog) + priorBlock(prior),
-        responseMimeType: "application/json",
-        responseSchema,
-        // Extraction is a reading task, not a reasoning one. Temperature 0 keeps
-        // a re-run of the same audio from landing on a different farmer.
-        temperature: 0,
-        // 2.5-flash thinks by default; it buys nothing here and costs seconds
-        // the buyer spends staring at a spinner.
-        thinkingConfig: { thinkingBudget: 0 },
-      },
+    response = await client.models.generateContent({
+      model,
+      contents,
+      config: { ...config, thinkingConfig: { thinkingBudget: 0 } },
     });
   } catch (err) {
-    throw new ExtractionError("The speech model could not be reached.", err);
+    if (!isInvalidArgument(err)) {
+      throw new ExtractionError("The speech model could not be reached.", err);
+    }
+    // Someone pointed GEMINI_MODEL at a 3.x model, which refuses to have its
+    // thinking disabled. Retry without rather than fail — a slower answer is a
+    // better outcome on stage than no answer.
+    try {
+      response = await client.models.generateContent({ model, contents, config });
+    } catch (retryErr) {
+      throw new ExtractionError("The speech model could not be reached.", retryErr);
+    }
   }
 
   const text = response.text;
