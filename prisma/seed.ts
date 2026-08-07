@@ -70,15 +70,23 @@ function fakePhone(i: number) {
 }
 
 async function main() {
+  // TRUNCATE ... RESTART IDENTITY, not deleteMany.
+  //
+  // deleteMany leaves the sequences where they are, so every reseed handed the
+  // same rows brand new ids — Apples went 1, then 62, then 123. That quietly
+  // breaks anything holding an id from before the reseed: a browser tab still
+  // showing the old catalog renders empty dropdowns, because the ids the API
+  // now returns match none of the options it was given.
+  //
+  // Restarting identity makes the ids as deterministic as the rest of the data,
+  // which is what the README has been claiming all along.
   console.log("Clearing existing data…");
-  await prisma.smsLog.deleteMany();
-  await prisma.buyerRequest.deleteMany();
-  await prisma.producerListing.deleteMany();
-  await prisma.producer.deleteMany();
-  await prisma.product.deleteMany();
-  await prisma.countyAdjacency.deleteMany();
-  await prisma.city.deleteMany();
-  await prisma.county.deleteMany();
+  await prisma.$executeRawUnsafe(`
+    TRUNCATE TABLE
+      "SmsLog", "BuyerRequest", "ProducerListing", "Producer",
+      "Product", "CountyAdjacency", "City", "County"
+    RESTART IDENTITY CASCADE
+  `);
 
   // ------------------------------------------------------------- geography
   console.log(`Seeding ${COUNTIES.length} counties…`);
