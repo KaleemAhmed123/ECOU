@@ -1,0 +1,69 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { composeSms, segmentCount } from "./message.ts";
+
+const base = {
+  productName: "Apples",
+  placeName: "Timisoara",
+  buyerPhone: "+40722333444",
+};
+
+test("carries what, where and the number to call", () => {
+  const body = composeSms({ ...base, quantity: 200, unit: "kg" });
+  assert.match(body, /200 kg/);
+  assert.match(body, /apples/i);
+  assert.match(body, /Timisoara/);
+  assert.match(body, /\+40722333444/);
+});
+
+test("a request with no quantity still produces a usable message", () => {
+  // Quantity is payload, not a filter — a missing one must not block dispatch.
+  const body = composeSms({ ...base, quantity: null, unit: null });
+  assert.match(body, /apples/i);
+  assert.match(body, /\+40722333444/);
+  assert.doesNotMatch(body, /null|undefined|NaN/);
+});
+
+test("strips diacritics so the message bills as GSM-7", () => {
+  const body = composeSms({ ...base, placeName: "Timișoara", quantity: 10, unit: "kg" });
+  assert.match(body, /Timisoara/);
+  assert.equal(segmentCount(body).encoding, "GSM-7");
+});
+
+test("variety and notes appear when given", () => {
+  const body = composeSms({
+    ...base,
+    quantity: 5,
+    unit: "crate",
+    variety: "Golden",
+    notes: "organic only",
+  });
+  assert.match(body, /Golden Apples/);
+  assert.match(body, /organic only/);
+});
+
+test("the WhatsApp link is opt-in and carries the buyer's number", () => {
+  const without = composeSms({ ...base, quantity: 1, unit: "kg" });
+  assert.doesNotMatch(without, /wa\.me/);
+
+  const with_ = composeSms({ ...base, quantity: 1, unit: "kg", includeWhatsapp: true });
+  assert.match(with_, /wa\.me\/40722333444/);
+});
+
+test("segment counting matches how carriers actually bill", () => {
+  assert.deepEqual(segmentCount("short"), { segments: 1, encoding: "GSM-7" });
+
+  // 160 is one segment; 161 splits into two at 153 each.
+  assert.equal(segmentCount("a".repeat(160)).segments, 1);
+  assert.equal(segmentCount("a".repeat(161)).segments, 2);
+
+  // A single non-ASCII character drops the whole message to 70.
+  const unicode = segmentCount("ș".repeat(71));
+  assert.equal(unicode.encoding, "UCS-2");
+  assert.equal(unicode.segments, 2);
+});
+
+test("a realistic demo message fits in one segment", () => {
+  const body = composeSms({ ...base, quantity: 200, unit: "kg" });
+  assert.equal(segmentCount(body).segments, 1, `too long (${body.length}): ${body}`);
+});
