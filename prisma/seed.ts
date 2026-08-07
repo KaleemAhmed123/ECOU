@@ -3,6 +3,7 @@ import { PrismaClient, type ProductCategory } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { COUNTIES, COUNTY_ADJACENCY, CITIES } from "./data/geography";
 import { PRODUCTS, STAPLE_SLUGS } from "./data/products";
+import { normalizeRomanianPhone } from "../src/lib/phone.ts";
 
 // Prisma 7 has no implicit datasource — the client only connects through a
 // driver adapter, so the seed builds its own rather than importing the app's
@@ -52,10 +53,20 @@ const FIRST_NAMES = [
   "Cristian", "Gabriela", "Nicolae", "Daniela", "Florin", "Alina", "Bogdan",
 ];
 
-/** Romanian mobile numbers are +407xx xxx xxx. These are fictional. */
+/**
+ * Fictional Romanian mobile numbers: +40 7xx xxx xxx — nine digits after the
+ * country code, the first of them a 7.
+ *
+ * The previous version emitted ten. `+407` is already four characters, so the
+ * `.slice(0, 13)` meant to trim before the counter was appended did nothing,
+ * and every seeded producer ended up one digit too long. It went unnoticed
+ * because producer numbers are handed straight to the SMS provider and the mock
+ * provider accepts anything — it would only have surfaced as a wall of Twilio
+ * errors on the day. The assertion below is there so it cannot come back.
+ */
 function fakePhone(i: number) {
-  const body = String(20000000 + Math.floor(rand() * 59999999)).slice(0, 8);
-  return `+407${body.slice(0, 8)}`.slice(0, 13) + (i % 10);
+  const body = String(Math.floor(rand() * 10_000_000)).padStart(7, "0");
+  return `+407${body}${i % 10}`;
 }
 
 async function main() {
@@ -200,6 +211,17 @@ async function main() {
     console.log(`Demo producers will use real number ${demoPhone}`);
   } else {
     console.log("DEMO_PHONE_NUMBER not set — all SMS will go through the mock provider.");
+  }
+
+  // Every seeded number must be a number Twilio could actually dial. The demo
+  // number is exempt: it is whatever the user put in .env and does not have to
+  // be Romanian.
+  for (const p of producers) {
+    if (demoPhone && p.phone === demoPhone) continue;
+    const check = normalizeRomanianPhone(p.phone);
+    if (!check.valid || !check.isMobile) {
+      throw new Error(`Seed produced an undialable number for ${p.name}: ${p.phone} — ${check.reason}`);
+    }
   }
 
   console.log(`Seeding ${producers.length} producers…`);
