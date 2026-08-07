@@ -1,0 +1,238 @@
+// Voice-Enabled Fresh Produce Platform — POC schema
+//
+// Design notes:
+//  - Geography is modelled as County (județ) + City, with an explicit adjacency
+//    join table so matching can widen from "same county" to "neighbouring county"
+//    when a query would otherwise return nothing.
+//  - Product is a controlled catalog. The LLM is given these rows as an enum and
+//    must return an id (or null) — it never invents product names, so there is no
+//    fuzzy matching layer anywhere in the system.
+//  - BuyerRequest carries the full state machine plus both the raw and resolved
+//    forms of every field, so a bad transcription can always be traced back.
+//  - POC shortcut: prices are Float. Production should use integer minor units
+//    (bani) or Decimal — Float is here because it crosses the server/client
+//    boundary without serialization ceremony.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// Prisma 7: connection URLs live in prisma.config.ts (for the CLI) and in the
+// driver adapter in src/lib/prisma.ts (for the runtime) — not here.
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------------------------------------------------------------- geography
+
+model County {
+  id   Int    @id @default(autoincrement())
+  name String @unique // "Timiș"
+  slug String @unique // "timis" — diacritic-free, used for matching
+
+  cities    City[]
+  producers Producer[]
+
+  adjacentTo   CountyAdjacency[] @relation("AdjacencyFrom")
+  adjacentFrom CountyAdjacency[] @relation("AdjacencyTo")
+  requests     BuyerRequest[]
+}
+
+/// Undirected county adjacency, stored as two directed rows so lookups
+/// never need an OR across two columns.
+model CountyAdjacency {
+  countyId   Int
+  adjacentId Int
+
+  county   County @relation("AdjacencyFrom", fields: [countyId], references: [id], onDelete: Cascade)
+  adjacent County @relation("AdjacencyTo", fields: [adjacentId], references: [id], onDelete: Cascade)
+
+  @@id([countyId, adjacentId])
+}
+
+model City {
+  id       Int    @id @default(autoincrement())
+  name     String // "Timișoara"
+  slug     String @unique // "timisoara"
+  countyId Int
+
+  county    County         @relation(fields: [countyId], references: [id], onDelete: Cascade)
+  producers Producer[]
+  requests  BuyerRequest[]
+
+  @@index([countyId])
+}
+
+// ----------------------------------------------------------------- catalog
+
+enum ProductCategory {
+  FRUIT
+  VEGETABLE
+  GRAIN
+  DAIRY
+  OTHER
+}
+
+model Product {
+  id       Int             @id @default(autoincrement())
+  name     String          @unique // "Apples"
+  slug     String          @unique // "apples"
+  category ProductCategory
+
+  /// Spoken variants fed to the LLM prompt and used by the text-search
+  /// fallback: ["apple", "mere", "măr"]. Not a fuzzy-match table — purely
+  /// prompt grounding and catalog browse.
+  aliases String[] @default([])
+
+  /// Not grown in Romania (bananas, citrus, mango). Only DISTRIBUTOR producers
+  /// carry these — see the note in prisma/data/products.ts.
+  imported Boolean @default(false)
+
+  /// Months 1-12 a GROWER would plausibly have this; empty means year-round.
+  /// Shown as an advisory on the confirmation screen, never a hard filter.
+  seasonMonths Int[] @default([])
+
+  listings ProducerListing[]
+  requests BuyerRequest[]
+}
+
+// ---------------------------------------------------------------- producers
+
+enum ProducerType {
+  GROWER
+  DISTRIBUTOR
+}
+
+model Producer {
+  id          Int          @id @default(autoincrement())
+  name        String // farm / business name
+  contactName String?
+  phone       String // E.164, e.g. +407xxxxxxxx
+  type        ProducerType @default(GROWER)
+  cityId      Int
+  countyId    Int
+  isActive    Boolean      @default(true)
+
+  city     City              @relation(fields: [cityId], references: [id])
+  county   County            @relation(fields: [countyId], references: [id])
+  listings ProducerListing[]
+  smsLogs  SmsLog[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([countyId])
+  @@index([cityId])
+}
+
+enum ListingStatus {
+  AVAILABLE
+  OUT_OF_STOCK
+  SEASONAL_OFF
+}
+
+model ProducerListing {
+  id         Int           @id @default(autoincrement())
+  producerId Int
+  productId  Int
+  pricePerKg Float
+  /// Recorded and shown in admin, but deliberately NOT used as a match filter —
+  /// filtering on stock is how a demo ends up with an empty result set.
+  stockKg    Float?
+  status     ListingStatus @default(AVAILABLE)
+
+  producer Producer @relation(fields: [producerId], references: [id], onDelete: Cascade)
+  product  Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([producerId, productId])
+  @@index([productId])
+}
+
+// ----------------------------------------------------------------- requests
+
+enum RequestStatus {
+  VOICE_RECEIVED
+  TRANSCRIBED
+  STRUCTURED
+  NEEDS_INFO
+  VALIDATED
+  CONFIRMED
+  DISPATCHED
+  NO_MATCH
+  FAILED
+}
+
+model BuyerRequest {
+  id     String        @id @default(cuid())
+  status RequestStatus @default(VOICE_RECEIVED)
+
+  // --- raw capture -------------------------------------------------------
+  transcript    String?
+  rawExtraction Json? // exactly what the LLM returned, for debugging
+  language      String  @default("en")
+
+  // --- resolved fields ---------------------------------------------------
+  productId       Int?
+  rawProductText  String? // what the buyer actually said
+  quantity        Float?
+  unit            String? // as spoken: "kg", "quintal", "lb"
+  quantityKg      Float? // deterministic conversion, never from the LLM
+  cityId          Int?
+  countyId        Int?
+  rawLocationText String?
+  buyerPhone      String?
+  variety         String?
+  notes           String?
+
+  confidence    Float?
+  followUpCount Int    @default(0)
+  matchedCount  Int    @default(0)
+
+  /// Browser-scoped id used for the per-session dispatch cap.
+  sessionId String?
+
+  product Product? @relation(fields: [productId], references: [id])
+  city    City?    @relation(fields: [cityId], references: [id])
+  county  County?  @relation(fields: [countyId], references: [id])
+  smsLogs SmsLog[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status])
+  @@index([sessionId])
+  @@index([createdAt])
+}
+
+// ---------------------------------------------------------------------- sms
+
+enum SmsStatus {
+  QUEUED
+  SENT
+  DELIVERED
+  FAILED
+}
+
+model SmsLog {
+  id         String    @id @default(cuid())
+  requestId  String
+  producerId Int
+  toPhone    String
+  body       String
+  provider   String // "mock" | "twilio"
+  status     SmsStatus @default(QUEUED)
+  providerId String? // Twilio message SID
+  error      String?
+
+  request  BuyerRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  producer Producer     @relation(fields: [producerId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([requestId])
+  @@index([producerId])
+  @@index([createdAt])
+}
