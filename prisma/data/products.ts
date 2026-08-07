@@ -97,3 +97,28 @@ export const PRODUCTS: ProductSeed[] = [
   { name: "Eggs", slug: "eggs", category: "OTHER", aliases: ["egg", "ouă", "oua"], price: [0.8, 1.8] },
   { name: "Honey", slug: "honey", category: "OTHER", aliases: ["miere"], price: [25, 60] },
 ];
+
+/**
+ * The produce that is grown or made across most of the country, and that a
+ * buyer is therefore most likely to ask for.
+ *
+ * This exists because real farms are not a uniform random sample of the
+ * catalog. Nearly every mixed farm has potatoes and apples; almost none has
+ * blackberries. Seeding without that distinction gave every product the same
+ * thin spread, and "200 kg of apples in Timiș" — the query this demo is built
+ * around — matched nobody.
+ *
+ * The seed uses this twice: staples are far likelier to appear on any given
+ * grower, and every county with producers is guaranteed to carry all of them.
+ */
+export const STAPLE_SLUGS = [
+  // fruit
+  "apples", "plums", "pears", "grapes", "watermelon",
+  // vegetables
+  "potatoes", "tomatoes", "onions", "carrots", "cabbage",
+  "bell-peppers", "cucumbers", "garlic", "zucchini", "pumpkin",
+  // grain
+  "wheat", "maize", "barley", "sunflower-seeds",
+  // dairy and other
+  "cow-milk", "cow-cheese", "sheep-cheese", "cascaval", "eggs", "honey",
+];

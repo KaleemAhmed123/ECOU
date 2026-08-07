@@ -2,7 +2,7 @@ import "dotenv/config";
 import { PrismaClient, type ProductCategory } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { COUNTIES, COUNTY_ADJACENCY, CITIES } from "./data/geography";
-import { PRODUCTS } from "./data/products";
+import { PRODUCTS, STAPLE_SLUGS } from "./data/products";
 
 // Prisma 7 has no implicit datasource — the client only connects through a
 // driver adapter, so the seed builds its own rather than importing the app's
@@ -115,10 +115,15 @@ async function main() {
 
   const localProducts = PRODUCTS.filter((p) => !p.imported);
   const importedProducts = PRODUCTS.filter((p) => p.imported);
+  const stapleSet = new Set(STAPLE_SLUGS);
+  const staples = localProducts.filter((p) => stapleSet.has(p.slug));
+  const specialties = localProducts.filter((p) => !stapleSet.has(p.slug));
 
   // ------------------------------------------------------------- producers
   const demoCities = CITIES.filter((c) => c.demo);
-  const spilloverCities = CITIES.filter((c) => !c.demo).slice(0, 12);
+  // Every remaining city gets producers too, so no county is empty. Widening to
+  // neighbours only helps if the neighbours have someone in them.
+  const spilloverCities = CITIES.filter((c) => !c.demo);
 
   type NewProducer = {
     name: string;
@@ -159,14 +164,18 @@ async function main() {
 
   for (const city of spilloverCities) {
     const c = cityBySlug.get(city.slug)!;
-    producers.push({
-      name: makeName(),
-      contactName: makeContact(),
-      phone: fakePhone(phoneSeq++),
-      type: "GROWER",
-      cityId: c.id,
-      countyId: c.countyId,
-    });
+    // Two rather than one: a single farm forced to carry every staple in the
+    // county reads as implausible when the client scrolls the admin list.
+    for (let i = 0; i < 2; i++) {
+      producers.push({
+        name: makeName(),
+        contactName: makeContact(),
+        phone: fakePhone(phoneSeq++),
+        type: "GROWER",
+        cityId: c.id,
+        countyId: c.countyId,
+      });
+    }
   }
 
   // The live-demo producer: if DEMO_PHONE_NUMBER is set, plant a producer with
@@ -216,7 +225,14 @@ async function main() {
     } else if (p.type === "DISTRIBUTOR") {
       pool = [...importedProducts, ...sample(localProducts, 4)];
     } else {
-      pool = sample(localProducts, Math.floor(between(5, 13)));
+      // Weighted, not uniform. A mixed Romanian farm almost certainly has
+      // potatoes and apples and almost certainly does not have blackberries;
+      // sampling all 55 local products evenly gave apples an 8-listing national
+      // footprint and left the flagship demo query matching nobody.
+      pool = [
+        ...staples.filter(() => rand() < 0.45),
+        ...sample(specialties, Math.floor(between(2, 6))),
+      ];
     }
 
     for (const prod of pool) {
@@ -233,6 +249,67 @@ async function main() {
       });
     }
   }
+
+  // ------------------------------------------------------- coverage guarantee
+  // Every county with producers must carry every staple, AVAILABLE.
+  //
+  // Weighting the draw is not enough on its own. A county with two growers
+  // misses any given staple about 30% of the time, and a miss is not a
+  // cosmetic gap — it is an empty result set in front of the client, which is
+  // the one demo outcome there is no recovering from. This pass finds the
+  // holes and fills them.
+  const byCounty = new Map<number, typeof savedProducers>();
+  for (const p of savedProducers) {
+    const list = byCounty.get(p.countyId);
+    if (list) list.push(p);
+    else byCounty.set(p.countyId, [p]);
+  }
+
+  const listingAt = new Map(listings.map((l) => [`${l.producerId}:${l.productId}`, l]));
+  const availableIn = new Set(
+    listings.filter((l) => l.status === "AVAILABLE").map((l) => `${l.producerId}:${l.productId}`),
+  );
+  const countyHas = new Set<string>();
+  for (const p of savedProducers) {
+    for (const s of staples) {
+      const dbProduct = productBySlug.get(s.slug);
+      if (dbProduct && availableIn.has(`${p.id}:${dbProduct.id}`)) {
+        countyHas.add(`${p.countyId}:${dbProduct.id}`);
+      }
+    }
+  }
+
+  let filled = 0;
+  for (const [countyId, countyProducers] of byCounty) {
+    const growers = countyProducers.filter((p) => p.type === "GROWER");
+    const candidates = growers.length ? growers : countyProducers;
+
+    for (const s of staples) {
+      const dbProduct = productBySlug.get(s.slug);
+      if (!dbProduct || countyHas.has(`${countyId}:${dbProduct.id}`)) continue;
+
+      const producer = candidates[Math.floor(rand() * candidates.length)];
+      const existing = listingAt.get(`${producer.id}:${dbProduct.id}`);
+      if (existing) {
+        // Present but marked out of stock — flip it rather than duplicate.
+        existing.status = "AVAILABLE";
+      } else {
+        const [lo, hi] = priceBySlug.get(s.slug)!;
+        const listing = {
+          producerId: producer.id,
+          productId: dbProduct.id,
+          pricePerKg: round2(between(lo, hi)),
+          stockKg: Math.round(between(50, 4000)),
+          status: "AVAILABLE" as const,
+        };
+        listings.push(listing);
+        listingAt.set(`${producer.id}:${dbProduct.id}`, listing);
+      }
+      countyHas.add(`${countyId}:${dbProduct.id}`);
+      filled++;
+    }
+  }
+  console.log(`Coverage pass filled ${filled} staple gaps across ${byCounty.size} counties.`);
 
   console.log(`Seeding ${listings.length} producer listings…`);
   await prisma.producerListing.createMany({ data: listings, skipDuplicates: true });
