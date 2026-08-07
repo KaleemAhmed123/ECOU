@@ -1,4 +1,5 @@
 import { getCatalog, toCatalogResponse } from "@/lib/catalog";
+import { configuredBuyerRegion } from "@/lib/phone";
 import { VoiceSearch } from "@/components/voice-search";
 
 // The catalog is loaded here rather than fetched by the client. It is the same
@@ -17,7 +18,7 @@ export default async function Home() {
         <p className="mt-1 text-sm opacity-70">One voice, echoed to every grower nearby.</p>
       </header>
 
-      <VoiceSearch catalog={catalog} />
+      <VoiceSearch catalog={catalog} buyerRegion={configuredBuyerRegion()} />
 
       <footer className="max-w-md text-center text-xs opacity-50">
         Speak your request and Ecou finds producers near you, then texts them your contact

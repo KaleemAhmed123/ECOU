@@ -22,19 +22,20 @@ import type {
 } from "@/lib/api-types";
 import { isApiError } from "@/lib/api-types";
 import { CANONICAL_UNITS } from "@/lib/units";
-import { normalizeRomanianPhone, formatPhoneForDisplay } from "@/lib/phone";
+import { normalizePhone, formatPhoneForDisplay, type RegionCode } from "@/lib/phone";
 
 type Props = {
   requestId: string;
   initial: RequestView;
   catalog: CatalogResponse;
+  buyerRegion: Exclude<RegionCode, "INTL">;
   sessionId: string;
   onRestart: () => void;
   onSent: () => void;
   error: string | null;
 };
 
-export function ConfirmForm({ requestId, initial, catalog, sessionId, onRestart, onSent, error }: Props) {
+export function ConfirmForm({ requestId, initial, catalog, buyerRegion, sessionId, onRestart, onSent, error }: Props) {
   const [productId, setProductId] = useState<number | null>(initial.productId);
   const [cityId, setCityId] = useState<number | null>(initial.cityId);
   const [countyId, setCountyId] = useState<number | null>(initial.countyId);
@@ -51,7 +52,7 @@ export function ConfirmForm({ requestId, initial, catalog, sessionId, onRestart,
   const [sendError, setSendError] = useState<string | null>(null);
   const [result, setResult] = useState<DispatchResponse | null>(null);
 
-  const phoneCheck = useMemo(() => normalizeRomanianPhone(phone), [phone]);
+  const phoneCheck = useMemo(() => normalizePhone(phone, buyerRegion), [phone, buyerRegion]);
   const product = catalog.products.find((p) => p.id === productId) ?? null;
 
   const canPreview = productId != null && (cityId != null || countyId != null);
@@ -222,15 +223,19 @@ export function ConfirmForm({ requestId, initial, catalog, sessionId, onRestart,
 
         <Field
           label="Your phone number"
-          hint="Farmers call this number directly — check every digit"
-          error={phone.trim() && !(phoneCheck.valid && phoneCheck.isMobile) ? phoneCheck.reason ?? "Not a valid Romanian mobile number" : null}
+          hint={
+            buyerRegion === "RO"
+              ? "Farmers call this number directly — check every digit"
+              : "Farmers call this number directly. Include the country code, e.g. +91 …"
+          }
+          error={phone.trim() && !(phoneCheck.valid && phoneCheck.isMobile) ? phoneCheck.reason ?? "That does not look like a mobile number" : null}
         >
           <input
             type="tel"
             inputMode="tel"
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
-            placeholder="0722 333 444"
+            placeholder={buyerRegion === "RO" ? "0722 333 444" : "+91 63060 26859"}
             className={inputClass}
             aria-invalid={Boolean(phone.trim()) && !(phoneCheck.valid && phoneCheck.isMobile)}
           />

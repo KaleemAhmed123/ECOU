@@ -14,7 +14,7 @@ import type { Catalog } from "./catalog.ts";
 import type { ExtractionFields } from "./extract.ts";
 import { resolveQuantity, formatQuantity } from "./units.ts";
 import { blockingFields, isDispatchable } from "./validation.ts";
-import { normalizeRomanianPhone } from "./phone.ts";
+import { normalizePhone, type RegionCode } from "./phone.ts";
 import type { Prisma, RequestStatus } from "@prisma/client";
 
 /** How many times we will ask a follow-up question before giving up and
@@ -143,12 +143,16 @@ export function fieldsFromRequest(r: {
  * The request as the confirmation screen needs it: resolved names alongside
  * ids, so the form can render without a second round trip.
  */
-export function toClientView(fields: Partial<ExtractionFields>, catalog: Catalog) {
+export function toClientView(
+  fields: Partial<ExtractionFields>,
+  catalog: Catalog,
+  buyerRegion: Exclude<RegionCode, "INTL"> = "RO",
+) {
   const product = fields.productId != null ? catalog.productById.get(fields.productId) : null;
   const city = fields.cityId != null ? catalog.cityById.get(fields.cityId) : null;
   const county = fields.countyId != null ? catalog.countyById.get(fields.countyId) : null;
   const resolution = resolveQuantity(fields.quantity, fields.unit);
-  const phone = normalizeRomanianPhone(fields.buyerPhone);
+  const phone = normalizePhone(fields.buyerPhone, buyerRegion);
 
   return {
     transcript: fields.transcript ?? "",

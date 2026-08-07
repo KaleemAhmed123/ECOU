@@ -17,6 +17,7 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { CatalogResponse, RequestView, VoiceResponse } from "@/lib/api-types";
+import type { RegionCode } from "@/lib/phone";
 import { isApiError } from "@/lib/api-types";
 import { isRecordingSupported, startRecording, type Recorder } from "@/lib/audio";
 import { isSpeechSupported, primeVoices, speak, stopSpeaking } from "@/lib/speech";
@@ -40,7 +41,13 @@ function sessionId(): string {
   return id;
 }
 
-export function VoiceSearch({ catalog }: { catalog: CatalogResponse }) {
+export function VoiceSearch({
+  catalog,
+  buyerRegion,
+}: {
+  catalog: CatalogResponse;
+  buyerRegion: Exclude<RegionCode, "INTL">;
+}) {
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState<string | null>(null);
   const [question, setQuestion] = useState<string | null>(null);
@@ -154,6 +161,7 @@ export function VoiceSearch({ catalog }: { catalog: CatalogResponse }) {
         requestId={requestId!}
         initial={request!}
         catalog={catalog}
+        buyerRegion={buyerRegion}
         sessionId={sessionId()}
         onRestart={startOver}
         onSent={() => setPhase("done")}

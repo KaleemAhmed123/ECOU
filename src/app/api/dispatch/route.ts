@@ -16,7 +16,7 @@ import { z } from "zod";
 import { getCatalog } from "@/lib/catalog";
 import { prisma } from "@/lib/prisma";
 import { findProducers, toBuyerView } from "@/lib/matching";
-import { normalizeRomanianPhone } from "@/lib/phone";
+import { normalizePhone, configuredBuyerRegion } from "@/lib/phone";
 import { resolveQuantity } from "@/lib/units";
 import { checkCaps, composeSms, dispatch } from "@/lib/sms";
 
@@ -72,7 +72,7 @@ export async function POST(request: Request) {
 
     // The buyer's number is the entire point of the message. A landline or a
     // wrong-length number would send farmers to a dead end.
-    const phone = normalizeRomanianPhone(body.buyerPhone);
+    const phone = normalizePhone(body.buyerPhone, configuredBuyerRegion());
     if (!phone.valid || !phone.isMobile) {
       return NextResponse.json(
         { error: phone.reason ?? "That phone number does not look right." },

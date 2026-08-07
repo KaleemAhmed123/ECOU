@@ -21,6 +21,7 @@ import {
   toClientView,
 } from "@/lib/requests";
 import { prisma } from "@/lib/prisma";
+import { configuredBuyerRegion } from "@/lib/phone";
 
 // Formats Gemini accepts as inline audio. The client sends 16 kHz mono WAV
 // because that is the one format every browser can produce identically — see
@@ -69,6 +70,7 @@ export async function POST(request: Request) {
 
   try {
     const catalog = await getCatalog();
+    const buyerRegion = configuredBuyerRegion();
 
     // Round N: load what we already know so the model can fill gaps rather than
     // start over, and so a dropped field survives on our side too.
@@ -95,7 +97,7 @@ export async function POST(request: Request) {
     if (!merged.transcript && merged.productId == null) {
       return NextResponse.json({
         requestId: saved.id,
-        request: toClientView(merged, catalog),
+        request: toClientView(merged, catalog, buyerRegion),
         question: "I did not catch that. Could you say it again?",
         canAskAgain: followUpCount < MAX_FOLLOW_UPS,
         followUpCount,
@@ -106,7 +108,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       requestId: saved.id,
-      request: toClientView(merged, catalog),
+      request: toClientView(merged, catalog, buyerRegion),
       question: ask?.question ?? null,
       questionField: ask?.field ?? null,
       canAskAgain: followUpCount < MAX_FOLLOW_UPS,
