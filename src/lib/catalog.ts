@@ -109,6 +109,30 @@ export function invalidateCatalog(): void {
   cached = null;
 }
 
+/**
+ * The catalog as the browser needs it: plain JSON, no Maps. The page is a
+ * server component and hands this straight to the form, so the client never
+ * spends a round trip fetching rows the server already had.
+ */
+export function toCatalogResponse(catalog: Catalog) {
+  return {
+    products: catalog.products.map((p) => ({
+      id: p.id,
+      name: p.name,
+      category: p.category,
+      imported: p.imported,
+      seasonMonths: p.seasonMonths,
+    })),
+    cities: catalog.cities.map((c) => ({
+      id: c.id,
+      name: c.name,
+      countyId: c.countyId,
+      countyName: c.countyName,
+    })),
+    counties: catalog.counties.map((c) => ({ id: c.id, name: c.name })),
+  };
+}
+
 // ------------------------------------------------------------ prompt blocks
 
 /**
