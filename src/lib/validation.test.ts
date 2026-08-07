@@ -61,4 +61,5 @@ test("names the product when asking how much", () => {
   const q = nextQuestion({ productId: 1, countyId: 3 }, catalog);
   assert.equal(q?.field, "quantity");
   assert.match(q!.question, /apples/i);
+  assert.match(q!.question, /how many/i, "spoken aloud, so it has to be grammatical");
 });

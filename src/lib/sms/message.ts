@@ -38,19 +38,22 @@ function gsmSafe(input: string): string {
 }
 
 export function composeSms(input: MessageInput): string {
+  // Product names are capitalised in the catalog ("Apples") because that is how
+  // they are shown in the UI; mid-sentence in an SMS they should not be.
+  const produce = input.productName.toLowerCase();
+
   const what = [
     input.quantity != null ? formatQuantity(input.quantity, input.unit) : null,
-    input.variety ? `${input.variety} ${input.productName}` : input.productName,
+    input.variety ? `${input.variety} ${produce}` : produce,
   ]
     .filter(Boolean)
     .join(" ");
 
-  const who = input.buyerName ? `${input.buyerName} ` : "";
+  // With a name, the farmer sees who is asking. Without one, "Buyer wants"
+  // still reads as a sentence — "Ion Popescu buyer wants" does not.
+  const who = input.buyerName ? input.buyerName : "Buyer";
 
-  const lines = [
-    `ECOU: ${who}buyer wants ${what} near ${input.placeName}.`,
-    `Call ${input.buyerPhone}`,
-  ];
+  const lines = [`ECOU: ${who} wants ${what} near ${input.placeName}.`, `Call ${input.buyerPhone}`];
 
   if (input.includeWhatsapp) {
     const link = whatsappLink(input.buyerPhone);

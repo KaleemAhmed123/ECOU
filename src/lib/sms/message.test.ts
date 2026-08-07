@@ -30,6 +30,14 @@ test("strips diacritics so the message bills as GSM-7", () => {
   assert.equal(segmentCount(body).encoding, "GSM-7");
 });
 
+test("reads as a sentence with and without a buyer name", () => {
+  assert.match(composeSms({ ...base, quantity: 1, unit: "kg" }), /^ECOU: Buyer wants 1 kg apples/);
+  assert.match(
+    composeSms({ ...base, quantity: 1, unit: "kg", buyerName: "Ion Popescu" }),
+    /^ECOU: Ion Popescu wants 1 kg apples/,
+  );
+});
+
 test("variety and notes appear when given", () => {
   const body = composeSms({
     ...base,
@@ -38,7 +46,7 @@ test("variety and notes appear when given", () => {
     variety: "Golden",
     notes: "organic only",
   });
-  assert.match(body, /Golden Apples/);
+  assert.match(body, /Golden apples/);
   assert.match(body, /organic only/);
 });
 

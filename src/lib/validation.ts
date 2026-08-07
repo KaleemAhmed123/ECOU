@@ -70,11 +70,15 @@ export function nextQuestion(
         question: "Which city or county should I search in?",
       };
     case "quantity": {
+      // "How much tomatoes" — product names are plural, so "how much" is wrong
+      // and it is said out loud. "How many kilos of" is grammatical for every
+      // product in the catalog and nudges toward a unit; a buyer who wants
+      // crates still says crates, and the model takes the unit as spoken.
       const product = fields.productId != null ? catalog.productById.get(fields.productId) : null;
       return {
         field,
         question: product
-          ? `How much ${product.name.toLowerCase()} do you need?`
+          ? `How many kilos of ${product.name.toLowerCase()} do you need?`
           : "How much do you need?",
       };
     }
