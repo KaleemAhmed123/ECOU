@@ -1,0 +1,7 @@
+# Keep LF in the repo regardless of who checks it out. Without this, Windows
+# clones rewrite every source file to CRLF and the first commit from a Mac or
+# from CI shows up as a whole-file diff.
+* text=auto eol=lf
+
+# Generated — collapse in diffs and never merge by hand.
+package-lock.json linguist-generated=true -diff
