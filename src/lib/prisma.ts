@@ -2,8 +2,8 @@ import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 
 // Prisma 7 connects through a driver adapter rather than a URL in the schema.
-// We use the *pooled* connection here (Supabase port 6543); migrations use the
-// direct one via prisma.config.ts.
+// The app runs on DATABASE_URL (Supabase's pooler); schema pushes use DIRECT_URL
+// via prisma.config.ts, because the pooler cannot run DDL.
 
 const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
 

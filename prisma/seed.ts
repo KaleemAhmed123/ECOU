@@ -1,8 +1,17 @@
+import "dotenv/config";
 import { PrismaClient, type ProductCategory } from "@prisma/client";
+import { PrismaPg } from "@prisma/adapter-pg";
 import { COUNTIES, COUNTY_ADJACENCY, CITIES } from "./data/geography";
 import { PRODUCTS } from "./data/products";
 
-const prisma = new PrismaClient();
+// Prisma 7 has no implicit datasource — the client only connects through a
+// driver adapter, so the seed builds its own rather than importing the app's
+// singleton (which is Next-specific and caches on globalThis).
+const connectionString = process.env.DATABASE_URL;
+if (!connectionString) {
+  throw new Error("DATABASE_URL is not set. Copy .env.example to .env and fill it in.");
+}
+const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
 
 // Deterministic PRNG (mulberry32) so re-seeding produces identical data — makes
 // the demo reproducible and keeps screenshots/scripts valid between runs.
