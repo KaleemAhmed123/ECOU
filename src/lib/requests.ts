@@ -45,6 +45,7 @@ export function mergeFields(
     countyId: pick("countyId"),
     rawLocationText: pick("rawLocationText"),
     buyerPhone: pick("buyerPhone"),
+    buyerName: pick("buyerName"),
     variety: pick("variety"),
     notes: pick("notes"),
     confidence: next.confidence ?? prior.confidence ?? 0,
@@ -70,6 +71,7 @@ function toColumns(fields: Partial<ExtractionFields>): Prisma.BuyerRequestUpdate
     countyId: fields.countyId ?? null,
     rawLocationText: fields.rawLocationText ?? null,
     buyerPhone: fields.buyerPhone ?? null,
+    buyerName: fields.buyerName ?? null,
     variety: fields.variety ?? null,
     notes: fields.notes ?? null,
     confidence: fields.confidence ?? null,
@@ -119,6 +121,7 @@ export function fieldsFromRequest(r: {
   countyId: number | null;
   rawLocationText: string | null;
   buyerPhone: string | null;
+  buyerName: string | null;
   variety: string | null;
   notes: string | null;
   confidence: number | null;
@@ -133,6 +136,7 @@ export function fieldsFromRequest(r: {
     countyId: r.countyId,
     rawLocationText: r.rawLocationText,
     buyerPhone: r.buyerPhone,
+    buyerName: r.buyerName,
     variety: r.variety,
     notes: r.notes,
     confidence: r.confidence ?? 0,
@@ -173,6 +177,7 @@ export function toClientView(
     buyerPhoneE164: phone.e164,
     buyerPhoneValid: phone.valid && phone.isMobile,
     buyerPhoneReason: phone.reason ?? null,
+    buyerName: fields.buyerName ?? null,
     variety: fields.variety ?? null,
     notes: fields.notes ?? null,
     confidence: fields.confidence ?? 0,

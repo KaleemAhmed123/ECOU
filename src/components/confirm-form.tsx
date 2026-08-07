@@ -43,7 +43,7 @@ export function ConfirmForm({ requestId, initial, catalog, buyerRegion, sessionI
   const [unit, setUnit] = useState<string>(initial.unit || "kg");
   const [variety, setVariety] = useState(initial.variety ?? "");
   const [notes, setNotes] = useState(initial.notes ?? "");
-  const [buyerName, setBuyerName] = useState("");
+  const [buyerName, setBuyerName] = useState(initial.buyerName ?? "");
   const [phone, setPhone] = useState(initial.buyerPhone ?? "");
 
   const [preview, setPreview] = useState<PreviewResponse | null>(null);

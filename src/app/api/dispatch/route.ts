@@ -141,6 +141,7 @@ export async function POST(request: Request) {
         variety: body.variety ?? null,
         notes: body.notes ?? null,
         buyerPhone: phone.e164,
+        buyerName: body.buyerName ?? null,
         status: "CONFIRMED",
         matchedCount: result.matches.length,
       },

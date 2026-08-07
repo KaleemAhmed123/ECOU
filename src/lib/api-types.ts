@@ -23,6 +23,7 @@ export type RequestView = {
   buyerPhoneE164: string | null;
   buyerPhoneValid: boolean;
   buyerPhoneReason: string | null;
+  buyerName: string | null;
   variety: string | null;
   notes: string | null;
   confidence: number;

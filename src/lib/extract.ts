@@ -36,6 +36,7 @@ export type ExtractionFields = {
   countyId: number | null;
   rawLocationText: string | null;
   buyerPhone: string | null;
+  buyerName: string | null;
   variety: string | null;
   notes: string | null;
   confidence: number;
@@ -60,6 +61,7 @@ const ExtractionSchema = z.object({
   countyId: z.number().int().nullable().default(null),
   rawLocationText: z.string().nullable().default(null),
   buyerPhone: z.string().nullable().default(null),
+  buyerName: z.string().nullable().default(null),
   variety: z.string().nullable().default(null),
   notes: z.string().nullable().default(null),
   confidence: z.number().min(0).max(1).default(0.5),
@@ -104,6 +106,11 @@ const responseSchema = {
       nullable: true,
       description: "Digits only if the buyer spoke a phone number, else null.",
     },
+    buyerName: {
+      type: Type.STRING,
+      nullable: true,
+      description: "The buyer's own name if they introduce themselves, else null.",
+    },
     variety: { type: Type.STRING, nullable: true, description: "e.g. Golden, Jonathan." },
     notes: {
       type: Type.STRING,
@@ -146,9 +153,13 @@ RULES
    digits you could not hear clearly — return null instead. This field is
    verified by the buyer on screen before anything is sent.
 
-6. transcript is verbatim, including the parts you could not map to anything.
+6. buyerName: the buyer's own name if they introduce themselves — "this is Kaleem
+   Ahmed", "my name is Ion". The name only, no greeting and no title. Null if
+   they never say it. This is the name the farmer sees, so do not guess at it.
 
-7. Buyers speak English. Some product and place names will still be Romanian —
+7. transcript is verbatim, including the parts you could not map to anything.
+
+8. Buyers speak English. Some product and place names will still be Romanian —
    the catalog lists those spellings as aliases.
 
 CANONICAL UNITS
@@ -176,6 +187,7 @@ function priorBlock(prior: Partial<ExtractionFields>): string {
     prior.cityId != null ? `cityId: ${prior.cityId}` : null,
     prior.countyId != null ? `countyId: ${prior.countyId}` : null,
     prior.buyerPhone ? `buyerPhone: ${prior.buyerPhone}` : null,
+    prior.buyerName ? `buyerName: ${prior.buyerName}` : null,
     prior.variety ? `variety: ${prior.variety}` : null,
   ].filter(Boolean);
 
@@ -218,6 +230,7 @@ function sanitize(parsed: z.infer<typeof ExtractionSchema>, catalog: Catalog): E
     countyId,
     rawLocationText: parsed.rawLocationText?.trim() || null,
     buyerPhone: parsed.buyerPhone?.trim() || null,
+    buyerName: parsed.buyerName?.trim() || null,
     variety: parsed.variety?.trim() || null,
     notes: parsed.notes?.trim() || null,
     confidence: parsed.confidence,

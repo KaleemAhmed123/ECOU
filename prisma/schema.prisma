@@ -184,6 +184,7 @@ model BuyerRequest {
   countyId        Int?
   rawLocationText String?
   buyerPhone      String?
+  buyerName       String?
   variety         String?
   notes           String?
 
