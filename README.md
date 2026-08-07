@@ -68,7 +68,7 @@ to dispatch on its own — an SMS costs money and cannot be recalled.
 npm install
 cp .env.example .env      # then fill in the values below
 npm run db:push           # create the schema
-npm run db:seed           # 42 counties, 42 cities, 60 products, ~78 producers
+npm run db:seed           # 42 counties, 42 cities, 61 products, 132 producers
 npm run dev
 ```
 
@@ -76,9 +76,10 @@ npm run dev
 
 | Variable | Where to get it |
 |---|---|
-| `DATABASE_URL` | Supabase → Settings → Database → connection string, **port 6543** (pooled) |
-| `DIRECT_URL` | Same page, **port 5432** (direct). Migrations need this one. |
+| `DATABASE_URL` | Supabase → Settings → Database → the **pooled** connection string. The app runs on this. |
+| `DIRECT_URL` | Same page, the **direct** connection. Schema pushes need it — the pooler cannot run DDL. |
 | `GEMINI_API_KEY` | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) — free tier is enough |
+| `GEMINI_MODEL` | Defaults to `gemini-3.5-flash`. See the note below before changing it. |
 | `ADMIN_PASSWORD` | Anything. Gates `/admin`. |
 
 ### Optional — for a live demo
@@ -88,6 +89,17 @@ npm run dev
 | `SMS_PROVIDER` | `mock` (default, logs only) · `twilio` (all real) · `hybrid` (real to your phone, mock for the rest) |
 | `DEMO_PHONE_NUMBER` | Seeds a producer carrying this number in **every** demo city, so whatever is asked for on stage, this handset buzzes |
 | `TWILIO_*` | Account SID, auth token, from-number |
+
+Setting `DEMO_PHONE_NUMBER` requires a reseed — the demo producer is created by
+the seed, not at runtime. The number is stored exactly as written, so it does
+not have to be Romanian.
+
+> **Before relying on live SMS to an Indian (+91) number:** send one real test
+> message early. India's TRAI/DLT rules mean A2P traffic from an international
+> Twilio long code is routinely filtered by Indian carriers, and it fails
+> *silently* — Twilio reports the message accepted and it never arrives. If that
+> happens, Twilio's WhatsApp sandbox reaches India reliably and sits behind the
+> same `SmsProvider` interface.
 
 ---
 
@@ -114,8 +126,23 @@ prisma/
   seed.ts             deterministic seeding
 src/lib/
   prisma.ts           client (driver adapter, pooled connection)
+  catalog.ts          the rows the model is allowed to choose from, cached
+  extract.ts          audio -> structured request, in one Gemini call
+  validation.ts       what is missing, and what to ask about it out loud
+  matching.ts         same county, widening to neighbours
+  requests.ts         the BuyerRequest state machine
   units.ts            unit conversion — deterministic, never the LLM's job
   phone.ts            Romanian phone normalization + WhatsApp links
+  audio.ts            recording -> 16 kHz mono WAV (browser)
+  speech.ts           spoken questions, gated on onend (browser)
+  sms/                provider interface: mock, twilio, hybrid
+src/app/api/
+  voice/              audio in, structured request out
+  preview/            who would be texted, before sending
+  dispatch/           the irreversible one
+src/components/
+  voice-search.tsx    the record -> ask -> confirm state machine
+  confirm-form.tsx    editable confirmation + live match count
 docs/
   SRS_doc.md          source of truth
   DEVIATIONS.md       every deliberate departure from it, with reasons
@@ -125,7 +152,20 @@ docs/
 
 - **Prisma 7** moved connection URLs out of `schema.prisma` into
   `prisma.config.ts`, and the seed command out of `package.json`. Most tutorials
-  online still show the Prisma 5/6 layout.
+  online still show the Prisma 5/6 layout. There is also no implicit datasource
+  any more: a bare `new PrismaClient()` throws, and every client needs a driver
+  adapter.
+- **The Gemini model is pinned deliberately.** `gemini-2.5-flash` now returns a
+  404 for newly issued API keys even though it still appears in the model list.
+  Of what remains, `gemini-3.5-flash` answers this prompt in about 1.7s against
+  `gemini-3.6-flash`'s 6.6s — the difference is thinking, which the Gemini 3.x
+  line will not let you disable and which buys nothing on a reading task. An
+  alias like `gemini-flash-latest` would move underneath you between the build
+  and the demo.
+- **The seed guarantees coverage, on purpose.** Staples are weighted onto most
+  growers and a final pass makes sure every county carries every staple. Without
+  it, uniform sampling left most product/county pairs empty and the flagship
+  query matched nobody.
 - **Unit conversion and phone parsing are deterministic and tested.** The model
   extracts what was *said*; arithmetic and validation happen in code, where they
   can be verified.
