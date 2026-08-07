@@ -1,0 +1,320 @@
+// Voice → structured request, in one Gemini call.
+//
+// Gemini takes the audio natively, so transcription and extraction are the same
+// request rather than Whisper-then-a-second-model. That halves the latency the
+// buyer feels and removes a whole class of bug where the transcript is fine but
+// the second model reads it differently than we do.
+//
+// Two rules hold this together:
+//
+//  1. The model picks ids from the real catalog or returns null. It is never
+//     asked for a product *name*, so there is nothing to fuzzy-match afterwards.
+//  2. Whatever it returns is checked against the catalog anyway. A model that
+//     invents id 999 gets a null, not a crash — see `sanitize` below. Grounding
+//     is a prompt technique, not a guarantee, and this is the guarantee.
+//
+// Arithmetic is deliberately absent: the model reports the number and the unit
+// as spoken, and src/lib/units.ts converts. See the note there for why.
+
+import { GoogleGenAI, Type } from "@google/genai";
+import { z } from "zod";
+import {
+  type Catalog,
+  productPromptBlock,
+  cityPromptBlock,
+  countyPromptBlock,
+} from "./catalog.ts";
+import { CANONICAL_UNITS } from "./units.ts";
+
+export type ExtractionFields = {
+  transcript: string;
+  productId: number | null;
+  rawProductText: string | null;
+  quantity: number | null;
+  unit: string | null;
+  cityId: number | null;
+  countyId: number | null;
+  rawLocationText: string | null;
+  buyerPhone: string | null;
+  variety: string | null;
+  notes: string | null;
+  confidence: number;
+};
+
+export type ExtractionResult = {
+  fields: ExtractionFields;
+  /** Exactly what the model returned, stored on the request for debugging. */
+  raw: unknown;
+};
+
+// Zod mirrors the response schema because responseSchema is a strong hint to
+// the model, not a validator on the wire — malformed JSON and out-of-range
+// numbers both still happen.
+const ExtractionSchema = z.object({
+  transcript: z.string().default(""),
+  productId: z.number().int().nullable().default(null),
+  rawProductText: z.string().nullable().default(null),
+  quantity: z.number().nullable().default(null),
+  unit: z.string().nullable().default(null),
+  cityId: z.number().int().nullable().default(null),
+  countyId: z.number().int().nullable().default(null),
+  rawLocationText: z.string().nullable().default(null),
+  buyerPhone: z.string().nullable().default(null),
+  variety: z.string().nullable().default(null),
+  notes: z.string().nullable().default(null),
+  confidence: z.number().min(0).max(1).default(0.5),
+});
+
+const responseSchema = {
+  type: Type.OBJECT,
+  properties: {
+    transcript: {
+      type: Type.STRING,
+      description: "Verbatim transcription of everything the buyer said.",
+    },
+    productId: {
+      type: Type.INTEGER,
+      nullable: true,
+      description: "Product id from the catalog, or null if none clearly matches.",
+    },
+    rawProductText: {
+      type: Type.STRING,
+      nullable: true,
+      description: "The product words the buyer actually used.",
+    },
+    quantity: {
+      type: Type.NUMBER,
+      nullable: true,
+      description: "The number the buyer said. Never converted, never estimated.",
+    },
+    unit: {
+      type: Type.STRING,
+      nullable: true,
+      description: "Unit as spoken, mapped to a canonical unit when it is obvious.",
+    },
+    cityId: { type: Type.INTEGER, nullable: true, description: "City id, or null." },
+    countyId: { type: Type.INTEGER, nullable: true, description: "County id, or null." },
+    rawLocationText: {
+      type: Type.STRING,
+      nullable: true,
+      description: "The place words the buyer actually used.",
+    },
+    buyerPhone: {
+      type: Type.STRING,
+      nullable: true,
+      description: "Digits only if the buyer spoke a phone number, else null.",
+    },
+    variety: { type: Type.STRING, nullable: true, description: "e.g. Golden, Jonathan." },
+    notes: {
+      type: Type.STRING,
+      nullable: true,
+      description: "Anything else relevant: organic, delivery timing, packaging.",
+    },
+    confidence: {
+      type: Type.NUMBER,
+      description: "0-1, how confident you are in the product and location.",
+    },
+  },
+  required: ["transcript", "confidence"],
+};
+
+function systemInstruction(catalog: Catalog): string {
+  return `You take a voice message from a produce buyer in Romania and turn it into a
+structured purchase request. You are the only step between what someone said out
+loud and an SMS that goes to a real farmer, so accuracy matters more than
+completeness.
+
+RULES
+
+1. Products, cities and counties come from the catalogs below. Return the id.
+   If nothing in the catalog clearly matches what the buyer wants, return null —
+   do not pick the nearest thing. A null produces a follow-up question, which is
+   recoverable. A wrong id texts the wrong farmers, which is not.
+
+2. Never do arithmetic and never convert units. If the buyer says "two crates",
+   return quantity 2 and unit "crate". If they say "half a ton", return
+   quantity 0.5 and unit "t". Converting to kilograms happens elsewhere.
+
+3. Never invent a quantity. No number spoken means quantity null. "Some apples"
+   is a request with no quantity, not a request for one apple.
+
+4. If the buyer names a city, set cityId AND the countyId that city belongs to.
+   If they name only a county, set countyId and leave cityId null.
+
+5. buyerPhone: only if the buyer actually speaks a phone number. Return the
+   digits as heard, including any leading zero, with no spaces. Do not guess at
+   digits you could not hear clearly — return null instead. This field is
+   verified by the buyer on screen before anything is sent.
+
+6. transcript is verbatim, including the parts you could not map to anything.
+
+7. Buyers speak English. Some product and place names will still be Romanian —
+   the catalog lists those spellings as aliases.
+
+CANONICAL UNITS
+${CANONICAL_UNITS.join(", ")}
+
+PRODUCTS  (id, name, category)
+${productPromptBlock(catalog)}
+
+CITIES  (id, name, county)
+${cityPromptBlock(catalog)}
+
+COUNTIES  (id, name)
+${countyPromptBlock(catalog)}`;
+}
+
+/**
+ * Fields already collected, rendered for a follow-up round. The model gets what
+ * we know so a buyer answering "Timișoara" to "which city?" does not wipe out
+ * the product they named in the first breath.
+ */
+function priorBlock(prior: Partial<ExtractionFields>): string {
+  const known = [
+    prior.productId != null ? `productId: ${prior.productId}` : null,
+    prior.quantity != null ? `quantity: ${prior.quantity} ${prior.unit ?? ""}`.trim() : null,
+    prior.cityId != null ? `cityId: ${prior.cityId}` : null,
+    prior.countyId != null ? `countyId: ${prior.countyId}` : null,
+    prior.buyerPhone ? `buyerPhone: ${prior.buyerPhone}` : null,
+    prior.variety ? `variety: ${prior.variety}` : null,
+  ].filter(Boolean);
+
+  if (!known.length) return "";
+
+  return `
+
+ALREADY ESTABLISHED — this audio is the buyer answering a follow-up question.
+Carry these values through unless the buyer explicitly corrects one, and fill in
+what is still missing.
+${known.join("\n")}`;
+}
+
+/**
+ * Anything the model returns that is not in the catalog becomes null, and a city
+ * always implies its own county. This is the layer that lets the rest of the
+ * codebase treat a non-null productId as certainly real.
+ */
+function sanitize(parsed: z.infer<typeof ExtractionSchema>, catalog: Catalog): ExtractionFields {
+  const productId =
+    parsed.productId != null && catalog.productById.has(parsed.productId)
+      ? parsed.productId
+      : null;
+
+  const city = parsed.cityId != null ? catalog.cityById.get(parsed.cityId) ?? null : null;
+
+  let countyId =
+    parsed.countyId != null && catalog.countyById.has(parsed.countyId) ? parsed.countyId : null;
+
+  // A city is the more specific signal, so it wins if the two disagree.
+  if (city) countyId = city.countyId;
+
+  return {
+    transcript: parsed.transcript.trim(),
+    productId,
+    rawProductText: parsed.rawProductText?.trim() || null,
+    quantity: parsed.quantity != null && parsed.quantity > 0 ? parsed.quantity : null,
+    unit: parsed.unit?.trim() || null,
+    cityId: city?.id ?? null,
+    countyId,
+    rawLocationText: parsed.rawLocationText?.trim() || null,
+    buyerPhone: parsed.buyerPhone?.trim() || null,
+    variety: parsed.variety?.trim() || null,
+    notes: parsed.notes?.trim() || null,
+    confidence: parsed.confidence,
+  };
+}
+
+let client: GoogleGenAI | null = null;
+
+function getClient(): GoogleGenAI {
+  if (!client) {
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      throw new Error("GEMINI_API_KEY is not set. Add it to .env — see .env.example.");
+    }
+    client = new GoogleGenAI({ apiKey });
+  }
+  return client;
+}
+
+export class ExtractionError extends Error {
+  constructor(message: string, readonly cause?: unknown) {
+    super(message);
+    this.name = "ExtractionError";
+  }
+}
+
+type ExtractInput =
+  | { kind: "audio"; data: string; mimeType: string }
+  | { kind: "text"; text: string };
+
+async function run(
+  input: ExtractInput,
+  catalog: Catalog,
+  prior: Partial<ExtractionFields> = {},
+): Promise<ExtractionResult> {
+  const parts =
+    input.kind === "audio"
+      ? [
+          { inlineData: { mimeType: input.mimeType, data: input.data } },
+          { text: "Extract the purchase request from this audio." },
+        ]
+      : [{ text: `Extract the purchase request from this message:\n\n${input.text}` }];
+
+  let response;
+  try {
+    response = await getClient().models.generateContent({
+      model: process.env.GEMINI_MODEL || "gemini-2.5-flash",
+      contents: [{ role: "user", parts }],
+      config: {
+        systemInstruction: systemInstruction(catalog) + priorBlock(prior),
+        responseMimeType: "application/json",
+        responseSchema,
+        // Extraction is a reading task, not a reasoning one. Temperature 0 keeps
+        // a re-run of the same audio from landing on a different farmer.
+        temperature: 0,
+        // 2.5-flash thinks by default; it buys nothing here and costs seconds
+        // the buyer spends staring at a spinner.
+        thinkingConfig: { thinkingBudget: 0 },
+      },
+    });
+  } catch (err) {
+    throw new ExtractionError("The speech model could not be reached.", err);
+  }
+
+  const text = response.text;
+  if (!text) {
+    throw new ExtractionError("The speech model returned nothing. The audio may be silent.");
+  }
+
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch (err) {
+    throw new ExtractionError("The speech model returned malformed JSON.", err);
+  }
+
+  const parsed = ExtractionSchema.safeParse(json);
+  if (!parsed.success) {
+    throw new ExtractionError(`Extraction failed validation: ${parsed.error.message}`, json);
+  }
+
+  return { fields: sanitize(parsed.data, catalog), raw: json };
+}
+
+export function extractFromAudio(
+  audioBase64: string,
+  mimeType: string,
+  catalog: Catalog,
+  prior: Partial<ExtractionFields> = {},
+): Promise<ExtractionResult> {
+  return run({ kind: "audio", data: audioBase64, mimeType }, catalog, prior);
+}
+
+export function extractFromText(
+  text: string,
+  catalog: Catalog,
+  prior: Partial<ExtractionFields> = {},
+): Promise<ExtractionResult> {
+  return run({ kind: "text", text }, catalog, prior);
+}
