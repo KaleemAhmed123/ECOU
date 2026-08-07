@@ -268,22 +268,68 @@ type ExtractInput =
  * users" for keys issued after its retirement, which is a confusing failure to
  * hit the night before a demo.
  *
- * Of what is left, 3.5-flash answers this prompt in about 1.7 seconds against
- * 3.6-flash's 6.6, because 3.5 still lets thinking be switched off and the
- * Gemini 3.x line does not. Extraction is a reading task with the answer key
- * already in the prompt, so the thinking buys nothing and the buyer spends the
- * difference watching a spinner.
+ * 3.5-flash was the fastest of what remained, but its free tier allows only
+ * **20 requests a day** — which a single afternoon of testing exhausts, and
+ * which would end a client demo mid-sentence. 3.1-flash-lite answers in about
+ * the same time with a far higher free ceiling, and transcribes Romanian place
+ * names just as accurately in testing (3.5-flash and 3.6-flash both get
+ * "Timișoara"; flash-lite-latest returns "Timishwara").
+ *
+ * If billing is enabled on the key, gemini-3.6-flash is the better model and
+ * the ceiling stops mattering — set GEMINI_MODEL and it will be used.
  *
  * An alias like gemini-flash-latest would silently move under us between the
  * build and the demo, so this is a fixed version.
  */
-const DEFAULT_MODEL = "gemini-3.5-flash";
+const DEFAULT_MODEL = "gemini-3.1-flash-lite";
 
 /** Models on the Gemini 3.x line reject thinkingBudget outright, with a bare
  *  400 INVALID_ARGUMENT that says nothing about which argument. */
 function isInvalidArgument(err: unknown): boolean {
   const message = err instanceof Error ? err.message : String(err);
   return message.includes("INVALID_ARGUMENT") || message.includes('"code":400');
+}
+
+/**
+ * Turn a Gemini failure into something worth reading.
+ *
+ * This existed as a single "The speech model could not be reached" for every
+ * failure, which is the least useful thing it could have said: the actual cause
+ * was almost always a quota ceiling, and the message sent whoever hit it looking
+ * for a network problem that was not there. Quota, a retired model and a bad key
+ * are all operator-fixable, and all say so now.
+ */
+function describeModelError(err: unknown, model: string): string {
+  const raw = err instanceof Error ? err.message : String(err);
+  const status = (err as { status?: number } | null)?.status;
+
+  if (status === 429 || raw.includes('"code":429')) {
+    const limit = raw.match(/limit: (\d+)/)?.[1];
+    const perDay = limit ? ` (${limit} requests/day)` : "";
+    return (
+      `Gemini's free-tier quota for ${model} is used up${perDay}. ` +
+      `It resets at midnight Pacific time. Switch GEMINI_MODEL to a model with ` +
+      `headroom, or enable billing on the API key.`
+    );
+  }
+
+  if (status === 404 || raw.includes('"code":404')) {
+    return (
+      `The model ${model} is not available to this API key. Newer keys cannot ` +
+      `use some older models even though they still appear in the model list. ` +
+      `Set GEMINI_MODEL to one this key can call.`
+    );
+  }
+
+  if (status === 401 || status === 403 || raw.includes('"code":403')) {
+    return "The Gemini API key was rejected. Check GEMINI_API_KEY in .env.";
+  }
+
+  if (status === 503 || raw.includes('"code":503')) {
+    return "Gemini is temporarily overloaded. Try that again in a moment.";
+  }
+
+  return "The speech model could not be reached.";
 }
 
 async function run(
@@ -321,7 +367,7 @@ async function run(
     });
   } catch (err) {
     if (!isInvalidArgument(err)) {
-      throw new ExtractionError("The speech model could not be reached.", err);
+      throw new ExtractionError(describeModelError(err, model), err);
     }
     // Someone pointed GEMINI_MODEL at a 3.x model, which refuses to have its
     // thinking disabled. Retry without rather than fail — a slower answer is a
@@ -329,7 +375,7 @@ async function run(
     try {
       response = await client.models.generateContent({ model, contents, config });
     } catch (retryErr) {
-      throw new ExtractionError("The speech model could not be reached.", retryErr);
+      throw new ExtractionError(describeModelError(retryErr, model), retryErr);
     }
   }
 
