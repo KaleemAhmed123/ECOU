@@ -6,6 +6,8 @@
 
 export type RequestView = {
   transcript: string;
+  /** What the buyer actually spoke — drives which language we answer in. */
+  language: string;
   productId: number | null;
   productName: string | null;
   rawProductText: string | null;
@@ -36,11 +38,24 @@ export type VoiceResponse = {
   request: RequestView;
   question: string | null;
   questionField?: string | null;
+  /** The language the buyer spoke — the question is already written in it. */
+  language: string;
+  /** BCP-47 tag for speech synthesis, e.g. "ro-RO". */
+  speechTag: string;
   canAskAgain: boolean;
   followUpCount: number;
+  /**
+   * Nothing usable came back — silence, or a language we could not read. Stated
+   * explicitly rather than inferred from an empty transcript, because the client
+   * has to tell "I heard nothing" apart from "I heard you but need one more
+   * detail", and those look identical in the fields alone.
+   */
+  heardNothing: boolean;
 };
 
 export type MatchView = {
+  /** Addresses /directory/producers/[id] — never a phone number. */
+  producerId: number;
   name: string;
   cityName: string;
   countyName: string;
@@ -68,7 +83,15 @@ export type DispatchResponse = {
 };
 
 export type CatalogResponse = {
-  products: { id: number; name: string; category: string; imported: boolean; seasonMonths: number[] }[];
+  products: {
+    id: number;
+    name: string;
+    nameRo: string;
+    slug: string;
+    category: string;
+    imported: boolean;
+    seasonMonths: number[];
+  }[];
   cities: { id: number; name: string; countyId: number; countyName: string }[];
   counties: { id: number; name: string }[];
 };

@@ -131,6 +131,10 @@ export async function findProducers(
  */
 export function toBuyerView(m: ProducerMatch) {
   return {
+    // The id is safe to hand over and the phone is not: it addresses a public
+    // page that carries names, places and prices only. Without it the review
+    // screen can list who will be texted but cannot link to any of them.
+    producerId: m.producerId,
     name: m.name,
     cityName: m.cityName,
     countyName: m.countyName,
