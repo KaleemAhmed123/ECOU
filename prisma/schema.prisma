@@ -76,6 +76,10 @@ enum ProductCategory {
 model Product {
   id       Int             @id @default(autoincrement())
   name     String          @unique // "Apples"
+  /// Romanian label. Not unique: two English names can legitimately collapse to
+  /// one Romanian word, and a unique constraint here would block a real edit in
+  /// the admin catalogue for no benefit.
+  nameRo   String          @default("")
   slug     String          @unique // "apples"
   category ProductCategory
 

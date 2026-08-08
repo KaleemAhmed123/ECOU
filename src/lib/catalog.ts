@@ -12,9 +12,15 @@
 
 import { prisma } from "./prisma.ts";
 
+// Re-exported so server files that already import the catalog do not need a
+// second import for the one thing they always want alongside it.
+export { productName, productNameLower } from "./product-label.ts";
+
 export type CatalogProduct = {
   id: number;
   name: string;
+  /** Romanian label. Falls back to `name` when a new product has none yet. */
+  nameRo: string;
   slug: string;
   category: string;
   aliases: string[];
@@ -58,6 +64,7 @@ async function load(): Promise<Catalog> {
   const p: CatalogProduct[] = products.map((r) => ({
     id: r.id,
     name: r.name,
+    nameRo: r.nameRo,
     slug: r.slug,
     category: r.category,
     aliases: r.aliases,
@@ -119,6 +126,8 @@ export function toCatalogResponse(catalog: Catalog) {
     products: catalog.products.map((p) => ({
       id: p.id,
       name: p.name,
+      nameRo: p.nameRo,
+      slug: p.slug,
       category: p.category,
       imported: p.imported,
       seasonMonths: p.seasonMonths,
@@ -136,16 +145,21 @@ export function toCatalogResponse(catalog: Catalog) {
 // ------------------------------------------------------------ prompt blocks
 
 /**
- * Product lines for the prompt. Aliases are included because a buyer saying
- * "mere" or "spuds" must still land on the right id, and the model resolves
- * that far better with the alias list in front of it.
+ * Product lines for the prompt.
+ *
+ * Both names are given, and the aliases after them, because the buyer may be
+ * speaking either language — "I need apples", "am nevoie de mere" and "vreau
+ * niște mere golden" all have to land on the same id. Listing the Romanian
+ * label explicitly rather than leaving it buried in `aliases` also means a
+ * product whose alias list is thin still resolves in Romanian.
  */
 export function productPromptBlock(catalog: Catalog): string {
   return catalog.products
     .map((p) => {
+      const ro = p.nameRo && p.nameRo !== p.name ? ` / ${p.nameRo}` : "";
       const aliases = p.aliases.length ? ` (also: ${p.aliases.join(", ")})` : "";
       const imported = p.imported ? " [imported]" : "";
-      return `${p.id}\t${p.name}${aliases}\t${p.category}${imported}`;
+      return `${p.id}\t${p.name}${ro}${aliases}\t${p.category}${imported}`;
     })
     .join("\n");
 }
