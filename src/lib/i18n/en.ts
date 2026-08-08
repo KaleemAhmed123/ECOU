@@ -1,0 +1,381 @@
+// The English dictionary, and the shape every other locale must match.
+//
+// Strings are nested plain objects rather than dotted key paths so that
+// `dict.confirm.send` is checked by the compiler — a renamed or missing key is
+// a build error, not a "confirm.send" rendered literally on the demo screen.
+//
+// Placeholders are `{name}` and expanded by `fmt()` in ./index.ts. They are
+// deliberately named rather than positional: Romanian word order differs from
+// English often enough that `{count}` has to be free to move.
+
+export const en = {
+  common: {
+    appName: "Ecou",
+    tagline: "One voice, echoed to every grower nearby.",
+    back: "Back",
+    cancel: "Cancel",
+    save: "Save",
+    saving: "Saving…",
+    delete: "Delete",
+    edit: "Edit",
+    add: "Add",
+    search: "Search",
+    all: "All",
+    optional: "Optional",
+    loading: "Loading…",
+    none: "None",
+    perKg: "lei/kg",
+    yes: "Yes",
+    no: "No",
+    language: "Language",
+  },
+
+  nav: {
+    home: "Voice search",
+    directory: "Directory",
+    admin: "Admin",
+  },
+
+  home: {
+    footer:
+      "Speak your request and Ecou finds producers near you, then texts them your contact details. Nothing is sent until you have checked it.",
+    orBrowse: "Or browse the catalogue",
+    browseCta: "See every product and producer",
+  },
+
+  voice: {
+    notSupportedTitle: "This browser cannot record audio",
+    notSupportedBody:
+      "Ecou needs microphone access and the Web Audio API. Chrome, Edge or Safari on a desktop or phone will work.",
+    tapToSpeak: "Tap the microphone and say what you are looking for.",
+    example: "For example: “I need 200 kilos of apples in Timisoara”",
+    listening: "Listening — tap again when you are done.",
+    thinking: "Working out what you need…",
+    micReopens: "The microphone reopens when I finish speaking.",
+    micError:
+      "I could not open the microphone. Check the browser's permission prompt and try again.",
+    startRecording: "Start recording",
+    stopRecording: "Stop recording",
+    genericError: "Something went wrong.",
+    readError: "Could not read that recording.",
+    levelLabel: "Microphone level",
+    secondsLeft: "{seconds}s left",
+    heardNothingTitle: "I could not hear anything",
+    heardNothingSilent:
+      "The recording came back silent. Check that the right microphone is selected and not muted, then try again.",
+    heardNothingUnclear:
+      "I could not make out any produce or place in that. Try again a little closer to the microphone, or fill it in by hand.",
+    tryAgain: "Try again",
+    typeInstead: "Type it instead",
+    // Spoken aloud on arriving at the form. Short, because it is heard once and
+    // the buyer is already looking for something to do.
+    phonePrompt: "One more thing — please type your phone number on the screen.",
+  },
+
+  questions: {
+    // Spoken aloud, so they are written the way someone would actually say them.
+    didNotCatch: "I did not catch that. Could you say it again?",
+    product: "What produce are you looking for?",
+    productHeard:
+      "Sorry, I could not find {heard} in our catalogue. Which produce are you looking for?",
+    location: "Which city or county should I search in?",
+    quantity: "How many kilos of {product} do you need?",
+    quantityGeneric: "How much do you need?",
+    summary:
+      "Looking for {what} near {place}. Check the details and send when you are ready.",
+    summaryPlaceFallback: "your area",
+    summaryCountySuffix: "{county} county",
+  },
+
+  confirm: {
+    title: "Check before sending",
+    produce: "Produce",
+    chooseProduce: "Choose produce…",
+    heard: "I heard “{text}”",
+    where: "Where",
+    chooseCity: "Choose a city…",
+    howMuch: "How much",
+    howMuchHint: "Optional — the farmer sees it, it does not narrow the search",
+    unit: "Unit",
+    yourName: "Your name",
+    variety: "Variety",
+    phone: "Your phone number",
+    phoneHintLocal: "Farmers call this number directly — check every digit",
+    phoneHintIntl: "Farmers call this number directly. Include the country code, e.g. +91 …",
+    phoneInvalid: "That does not look like a mobile number",
+    sendsAs: "Sends as {number}",
+    anythingElse: "Anything else",
+    anythingElseHint: "Optional — kept short, it goes in the message",
+    notesPlaceholder: "organic only, delivery this week",
+    review: "Review and send",
+    reviewTitle: "Who will be texted",
+    backToDetails: "Back to the details",
+    seeThemNext: "You will see each of them on the next screen.",
+    tapForDetails:
+      "Tap a producer to see everything they sell — it opens in a new tab so you do not lose this form.",
+    needProductAndPlace: "Choose produce and a place to continue.",
+    needPhone: "Add a phone number the farmers can call.",
+    send: "Send",
+    sendToCount: "Send to {count} producer",
+    sendToCountPlural: "Send to {count} producers",
+    sending: "Sending…",
+    startOver: "Start over",
+    lookingForProducers: "Looking for producers…",
+    chooseToSee: "Choose produce and a place to see who would be contacted.",
+    nobodyNearby:
+      "Nobody nearby lists {product} — not even in the neighbouring counties. Try another product or a different city.",
+    nobodyNearbyGeneric:
+      "Nobody nearby lists that — not even in the neighbouring counties. Try another product or a different city.",
+    willBeTexted: "{count} producer will be texted",
+    willBeTextedPlural: "{count} producers will be texted",
+    fromNeighbouring: " — from neighbouring counties",
+    outOfSeasonNote:
+      "This is outside the usual season here, so most of these will be distributors.",
+    dispatchFailed: "The dispatch failed.",
+    unreachable: "Could not reach the server. Nothing was sent.",
+    sentTitle: "Sent to {count} producer",
+    sentTitlePlural: "Sent to {count} producers",
+    noMatchTitle: "No producers matched",
+    sentBody: "They have your number and will call or WhatsApp you directly.",
+    nothingSent: "Nothing was sent.",
+    notDelivered: "{count} message could not be delivered.",
+    notDeliveredPlural: "{count} messages could not be delivered.",
+    whatTheyReceived: "What they received",
+    newRequest: "New request",
+    verifyTitle: "One quick check",
+    verifyHint: "This stops automated abuse of the SMS budget.",
+    verifyAnswer: "Answer",
+    verifyNew: "New sum",
+    verifyWrong: "That is not the right answer. Here is another one.",
+  },
+
+  directory: {
+    title: "Producer directory",
+    subtitle:
+      "Every product Ecou knows and every producer who lists it. Search by hand, or go back and just say it.",
+    searchPlaceholder: "Search produce — apples, rosii, cheese…",
+    allCategories: "All categories",
+    allCounties: "All counties",
+    resultCount: "{count} product",
+    resultCountPlural: "{count} products",
+    noResults: "Nothing matched that search.",
+    noResultsHint: "Try a different word, or clear the filters.",
+    clearFilters: "Clear filters",
+    producerCount: "{count} producer",
+    producerCountPlural: "{count} producers",
+    noProducersYet: "No producers listed",
+    fromPrice: "from {price} lei/kg",
+    priceRange: "{low}–{high} lei/kg",
+    inSeason: "In season now",
+    outOfSeason: "Out of season",
+    yearRound: "Year-round",
+    imported: "Imported",
+    importedNote: "Not grown in Romania — carried by distributors.",
+    seasonLabel: "Season",
+    viewProducers: "View producers",
+    backToDirectory: "Back to the directory",
+    producersFor: "Producers listing {product}",
+    noProducersFor:
+      "No producer lists {product} yet. Try a neighbouring county, or record a request and we will widen the search.",
+    filterByCounty: "County",
+    requestThis: "Request this by SMS",
+    requestThisHint:
+      "Skip the microphone — go straight to the confirmation screen with this product already filled in.",
+    grower: "Grower",
+    distributor: "Distributor",
+    growers: "growers",
+    distributors: "distributors",
+    coversCounties: "Available in {count} county",
+    coversCountiesPlural: "Available in {count} counties",
+    statProducers: "Producers",
+    cheapest: "Lowest price",
+    sortBy: "Sort",
+    sortName: "Name",
+    sortPrice: "Price",
+    sortProducers: "Producers",
+    aliasesLabel: "Also called",
+    inCounty: "in {county}",
+    everywhere: "across Romania",
+  },
+
+  producer: {
+    statProducts: "Products listed",
+    statArea: "County",
+    sellsCount: "Sells {count} product",
+    sellsCountPlural: "Sells {count} products",
+    nothingListed: "This producer has nothing available right now.",
+    contactNote:
+      "Ecou does not publish producers' phone numbers. Send your request and the ones who match receive your number, then call or message you directly.",
+  },
+
+  categories: {
+    FRUIT: "Fruit",
+    VEGETABLE: "Vegetables",
+    GRAIN: "Grains",
+    DAIRY: "Dairy",
+    OTHER: "Other",
+  },
+
+  months: [
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+  ],
+
+  admin: {
+    title: "Ecou admin",
+    subtitleReadonly: "Read-only. Change data by reseeding.",
+    signIn: "Sign in",
+    signOut: "Sign out",
+    passwordPrompt: "Enter the admin password.",
+    passwordWrong: "That password is not right.",
+    locked:
+      "ADMIN_PASSWORD is unset or still the default, so this page is locked. Set it in .env and restart.",
+    tabOverview: "Overview",
+    tabProducers: "Producers",
+    tabProducts: "Products",
+    tabRequests: "Requests",
+    tabSms: "SMS log",
+    statProducers: "Producers",
+    statListings: "Listings",
+    statSms: "Messages sent",
+    statProducts: "Products",
+    recentRequests: "Recent requests",
+    smsLog: "SMS transmission log",
+    noRequests: "Nothing yet. Record a request on the home page.",
+    noSms: "No messages have been dispatched.",
+    colWhen: "When",
+    colStatus: "Status",
+    colHeard: "Heard",
+    colResolved: "Resolved to",
+    colMatched: "Matched",
+    colTo: "To",
+    colProducer: "Producer",
+    colVia: "Via",
+    colBody: "Body",
+    noLocation: "no location",
+    segments: "{chars} chars · {segments} segment · {encoding}",
+    segmentsPlural: "{chars} chars · {segments} segments · {encoding}",
+
+    listingStatus: {
+      AVAILABLE: "Available",
+      OUT_OF_STOCK: "Out of stock",
+      SEASONAL_OFF: "Off season",
+    },
+
+    producers: {
+      title: "Producers",
+      subtitle: "Add, edit and retire the farms and distributors Ecou texts.",
+      newProducer: "New producer",
+      editProducer: "Edit producer",
+      searchPlaceholder: "Search by name, contact or phone…",
+      empty: "No producers match that.",
+      emptyAll: "No producers yet. Add the first one.",
+      name: "Farm or business name",
+      namePlaceholder: "Ferma Popescu",
+      contactName: "Contact person",
+      contactPlaceholder: "Ion Popescu",
+      phone: "Mobile number",
+      phoneHint: "Romanian mobile — 07xx xxx xxx. This is where the SMS goes.",
+      demoNumber: "the demo handset, allowed as an exception",
+      type: "Type",
+      city: "City",
+      chooseCity: "Choose a city…",
+      county: "County",
+      countyDerived: "Set automatically from the city.",
+      active: "Active",
+      activeHint: "Inactive producers are never matched and never texted.",
+      inactive: "Inactive",
+      listings: "Products and prices",
+      listingsHint:
+        "A producer is only matched for products listed here with an available status.",
+      noListings: "No products listed yet. This producer will never match.",
+      addListing: "Add a product",
+      product: "Product",
+      price: "Price per kg (lei)",
+      stock: "Stock (kg)",
+      stockHint: "Recorded for reference — never used to filter matches.",
+      listingStatus: "Status",
+      created: "Producer created.",
+      updated: "Producer updated.",
+      deleted: "Producer deleted.",
+      deleteConfirm:
+        "Delete this producer? Their listings go too. Sent messages stay in the log.",
+      deleteWarning: "This cannot be undone.",
+      deleteBlocked:
+        "This producer has already been texted, so deleting them would erase the SMS log. They have been marked inactive instead — they will never be matched again.",
+      deactivateInstead: "Mark inactive instead",
+      saveFailed: "Could not save that.",
+      duplicatePhone: "Another producer already uses that number.",
+      listingExists: "That producer already lists that product.",
+      listingAdded: "Product added.",
+      listingRemoved: "Product removed.",
+      lastTexted: "Last texted",
+      never: "never",
+      messagesSent: "{count} message sent",
+      messagesSentPlural: "{count} messages sent",
+      listingCount: "{count} product",
+      listingCountPlural: "{count} products",
+    },
+
+    products: {
+      title: "Product catalogue",
+      subtitle:
+        "What buyers can ask for and what the speech model is allowed to return. Editing here changes both.",
+      newProduct: "New product",
+      editProduct: "Edit product",
+      empty: "No products match that.",
+      name: "Name (English)",
+      nameRo: "Name (Romanian)",
+      nameRoHint: "Shown to Romanian buyers in the directory and the catalogue.",
+      slug: "Slug",
+      slugHint: "Diacritic-free, used in URLs. Generated from the name if left blank.",
+      category: "Category",
+      aliases: "Spoken variants",
+      aliasesHint:
+        "Comma separated. Everything a buyer might say for this — both languages. The speech model reads this list.",
+      imported: "Imported",
+      importedHint: "Not grown in Romania. Only distributors carry these.",
+      season: "Season",
+      seasonHint: "Months a grower would plausibly have this. Leave all unticked for year-round.",
+      listingCount: "{count} producer lists this",
+      listingCountPlural: "{count} producers list this",
+      created: "Product created.",
+      updated: "Product updated.",
+      deleted: "Product deleted.",
+      deleteConfirm:
+        "Delete this product? Every producer listing for it is deleted too. Past requests keep their history.",
+      inUseWarning: "{count} producer lists this product right now.",
+      duplicateName: "A product with that name or slug already exists.",
+    },
+  },
+
+  errors: {
+    expectedAudio: "Expected an audio upload.",
+    noAudio: "No audio was recorded.",
+    tooLong: "That recording is too long. Keep it under about a minute.",
+    unreadableFormat: "This browser recorded {mime}, which the speech model cannot read.",
+    requestExpired: "That request has expired.",
+    readingFailed: "Something went wrong reading that.",
+    expectedJson: "Expected JSON.",
+    malformed: "Some details are missing or malformed.",
+    unknownProduct: "That product is not in the catalogue.",
+    noPlace: "Choose a city or a county first.",
+    badPhone: "That phone number does not look right.",
+    alreadySent: "This request has already been sent.",
+    noProducers: "No producers listed {product} near {county}.",
+    dispatchFailed: "The dispatch failed. Nothing was sent.",
+    searchFailed: "Could not search for producers.",
+    rateLimited:
+      "Too many requests from this connection. Wait a few minutes and try again.",
+    captchaFailed: "The verification answer was wrong. Nothing was sent.",
+    captchaExpired: "That verification expired. Try again.",
+  },
+} as const;
+
+export type Dictionary = {
+  -readonly [K in keyof typeof en]: typeof en[K] extends readonly string[]
+    ? string[]
+    : { -readonly [P in keyof typeof en[K]]: typeof en[K][P] extends string
+        ? string
+        : { -readonly [Q in keyof typeof en[K][P]]: string } };
+};
