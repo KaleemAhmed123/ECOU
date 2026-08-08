@@ -14,6 +14,28 @@
 
 const TARGET_SAMPLE_RATE = 16000;
 
+/**
+ * How long the microphone may stay open.
+ *
+ * There used to be no limit at all, and that is a worse failure than it sounds:
+ * the buyer taps to speak, says their piece, and nothing stops the recording —
+ * so a forgotten tap runs until the 8 MB upload cap rejects it minutes later,
+ * with the whole wait spent believing it was working. 45 seconds is roughly
+ * three times the longest real request ("I need 200 kilos of apples in
+ * Timisoara, organic if possible") and about 1.4 MB of WAV.
+ */
+export const MAX_RECORDING_MS = 45_000;
+
+/**
+ * Peak amplitude below which a recording is treated as silence.
+ *
+ * 0.01 is -40 dBFS. Speech through a laptop microphone peaks an order of
+ * magnitude above that even softly spoken, and the browser's own noise
+ * suppression pushes room tone well below it — so this catches a muted or
+ * unplugged microphone rather than a quiet talker.
+ */
+const SILENCE_PEAK = 0.01;
+
 /** MediaRecorder mime types worth trying, best first. */
 const PREFERRED = [
   "audio/webm;codecs=opus",
@@ -71,12 +93,40 @@ function encodeWav(samples: Float32Array, sampleRate: number): Blob {
   return new Blob([buffer], { type: "audio/wav" });
 }
 
+/** Loudest sample in the buffer, 0–1. */
+export function peakAmplitude(samples: Float32Array): number {
+  let peak = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const value = Math.abs(samples[i]);
+    if (value > peak) peak = value;
+  }
+  return peak;
+}
+
+/** Whether a recording is quiet enough to be a dead microphone rather than speech. */
+export function isEffectivelySilent(peak: number): boolean {
+  return peak < SILENCE_PEAK;
+}
+
+export type Recording = {
+  wav: Blob;
+  /** Loudest sample, 0–1. Near zero means the microphone captured nothing. */
+  peak: number;
+  durationSec: number;
+  /** True when the audio is too quiet to be worth an API call. */
+  silent: boolean;
+};
+
 /**
  * Decode whatever MediaRecorder produced, downmix to mono, resample to 16 kHz
  * and encode as WAV. OfflineAudioContext does the resampling because it is the
  * only resampler in the browser that is actually good.
+ *
+ * The peak comes back with the blob because this is the one place the samples
+ * are already in hand — measuring silence anywhere else would mean decoding the
+ * same audio twice.
  */
-export async function toWav(recorded: Blob): Promise<Blob> {
+export async function toWav(recorded: Blob): Promise<Recording> {
   const arrayBuffer = await recorded.arrayBuffer();
 
   const context = new AudioContext();
@@ -95,13 +145,25 @@ export async function toWav(recorded: Blob): Promise<Blob> {
   source.start();
 
   const rendered = await offline.startRendering();
-  return encodeWav(rendered.getChannelData(0), TARGET_SAMPLE_RATE);
+  const samples = rendered.getChannelData(0);
+  const peak = peakAmplitude(samples);
+
+  return {
+    wav: encodeWav(samples, TARGET_SAMPLE_RATE),
+    peak,
+    durationSec: decoded.duration,
+    silent: isEffectivelySilent(peak),
+  };
 }
 
 export type Recorder = {
   /** Resolves with 16 kHz mono WAV once the stream has flushed. */
-  stop: () => Promise<Blob>;
+  stop: () => Promise<Recording>;
   cancel: () => void;
+  /** Instantaneous input level, 0–1, for the meter. Cheap enough for every frame. */
+  level: () => number;
+  /** Milliseconds since the microphone opened, for the countdown. */
+  elapsedMs: () => number;
 };
 
 /**
@@ -109,7 +171,11 @@ export type Recorder = {
  * MediaRecorder's final dataavailable, which is why stop() is a promise rather
  * than a callback — awaiting the blob is the whole reason to call it.
  */
-export async function startRecording(): Promise<Recorder> {
+export async function startRecording(
+  options: { maxMs?: number; onLimit?: () => void } = {},
+): Promise<Recorder> {
+  const maxMs = options.maxMs ?? MAX_RECORDING_MS;
+
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: {
       // The browser's own processing is far better than anything we would do
@@ -126,15 +192,35 @@ export async function startRecording(): Promise<Recorder> {
   recorder.ondataavailable = (event) => {
     if (event.data.size > 0) chunks.push(event.data);
   };
+
+  // A live analyser on the same stream, so the meter reflects the microphone
+  // itself rather than our belief that it is open. This is the difference
+  // between "it is listening" and "it looks like it is listening".
+  const meterContext = new AudioContext();
+  const analyser = meterContext.createAnalyser();
+  analyser.fftSize = 1024;
+  meterContext.createMediaStreamSource(stream).connect(analyser);
+  const frame = new Uint8Array(analyser.fftSize);
+
+  const startedAt = Date.now();
   recorder.start();
 
-  const releaseMic = () => stream.getTracks().forEach((t) => t.stop());
+  // The cap fires a callback rather than stopping the recorder itself: the
+  // caller owns the one stop path, and two of them racing is how a blob gets
+  // resolved twice or lost entirely.
+  const limit = setTimeout(() => options.onLimit?.(), maxMs);
+
+  const release = () => {
+    clearTimeout(limit);
+    stream.getTracks().forEach((t) => t.stop());
+    void meterContext.close();
+  };
 
   return {
     stop: () =>
-      new Promise<Blob>((resolve, reject) => {
+      new Promise<Recording>((resolve, reject) => {
         recorder.onstop = async () => {
-          releaseMic();
+          release();
           try {
             resolve(await toWav(new Blob(chunks, { type: recorder.mimeType })));
           } catch (err) {
@@ -142,15 +228,28 @@ export async function startRecording(): Promise<Recorder> {
           }
         };
         recorder.onerror = (event) => {
-          releaseMic();
+          release();
           reject((event as unknown as { error?: Error }).error ?? new Error("Recording failed."));
         };
         recorder.stop();
       }),
     cancel: () => {
-      recorder.onstop = releaseMic;
+      recorder.onstop = release;
       if (recorder.state !== "inactive") recorder.stop();
-      else releaseMic();
+      else release();
     },
+    level: () => {
+      // Byte time domain data is centred on 128; the distance from it is the
+      // amplitude. Peak rather than RMS because it has to react on the first
+      // syllable, and a meter that lags reads as a meter that is broken.
+      analyser.getByteTimeDomainData(frame);
+      let peak = 0;
+      for (let i = 0; i < frame.length; i++) {
+        const value = Math.abs(frame[i] - 128) / 128;
+        if (value > peak) peak = value;
+      }
+      return peak;
+    },
+    elapsedMs: () => Date.now() - startedAt,
   };
 }
