@@ -106,9 +106,100 @@ function resolveIn(national: string, code: Exclude<RegionCode, "INTL">): PhoneRe
 /**
  * Strictly Romanian. Producers are Romanian farms, and the seed asserts every
  * number it generates passes this.
+ *
+ * The RO home region is not enough on its own: `normalizePhone` believes any
+ * number written in full international form over the region it was given, which
+ * is right for a buyer and wrong for a producer. So the region is checked after
+ * the fact, and anything that resolved elsewhere is refused. The seed's demo
+ * producer is the one deliberate exception and skips this call entirely.
  */
 export function normalizeRomanianPhone(input: string | null | undefined): PhoneResolution {
-  return normalizePhone(input, "RO");
+  const resolved = normalizePhone(input, "RO");
+  if (resolved.valid && resolved.region !== "RO") {
+    return {
+      e164: null,
+      valid: false,
+      isMobile: false,
+      region: resolved.region,
+      reason: `Producers must have a Romanian number - ${resolved.e164} is not one`,
+    };
+  }
+  return resolved;
+}
+
+/**
+ * The handsets that ring for real during a demo.
+ *
+ * A list rather than one number, because the demo is markedly better when the
+ * client's own phone buzzes alongside the presenter's. Comma separated in
+ * DEMO_PHONE_NUMBER; one number is simply a list of one, so nothing that
+ * already worked behaves differently.
+ *
+ * Server only, for the same reason as `configuredBuyerRegion` — the admin form
+ * takes these as a prop.
+ */
+export function configuredDemoPhones(): string[] {
+  return parsePhoneList(process.env.DEMO_PHONE_NUMBER);
+}
+
+/** Split a comma-separated setting into numbers, dropping blanks. */
+export function parsePhoneList(value: string | readonly string[] | null | undefined): string[] {
+  if (!value) return [];
+  const parts = Array.isArray(value) ? [...value] : String(value).split(",");
+  return parts.map((part) => part.trim()).filter(Boolean);
+}
+
+/**
+ * Digits only, so a stray space or dash in .env does not break the match, and
+ * with a leading 00 folded away — it is the international prefix and means the
+ * same thing as +, which is the other way the same number gets written.
+ */
+function digitsOf(value: string): string {
+  const only = value.replace(/\D/g, "");
+  return only.startsWith("00") ? only.slice(2) : only;
+}
+
+/**
+ * Is this number one of those?
+ *
+ * The single definition of "that is a demo handset", used by the admin form
+ * (which decides what may be saved) and by the hybrid SMS provider (which
+ * decides what is really sent). The two must never disagree: a number the form
+ * accepts but the provider does not recognise is a producer who silently gets a
+ * mock in the middle of the live demo.
+ */
+export function matchesAnyPhone(
+  input: string | null | undefined,
+  list: string | readonly string[] | null | undefined,
+): boolean {
+  if (!input) return false;
+  const left = digitsOf(input);
+  if (!left) return false;
+  return parsePhoneList(list).some((candidate) => digitsOf(candidate) === left);
+}
+
+/**
+ * The rule for a producer: Romanian, with a short list of exceptions.
+ *
+ * Those exceptions are the demo handsets. This POC is built and demoed from
+ * India, and the producers whose phones actually ring are real +91 numbers — so
+ * the numbers named in DEMO_PHONE_NUMBER are taken on their own terms and
+ * everything else is held to Romanian rules. Without this, the only way to
+ * point the demo at a real handset is to edit .env and reseed, which throws
+ * away every producer, listing and SMS log to change one row.
+ *
+ * `demoPhones` is an argument rather than an environment read because this also
+ * runs in the browser, inside the admin form, where Next has inlined nothing
+ * but NEXT_PUBLIC_*. The page passes it down.
+ */
+export function normalizeProducerPhone(
+  input: string | null | undefined,
+  demoPhones?: string | readonly string[] | null,
+): PhoneResolution {
+  if (matchesAnyPhone(input, demoPhones)) {
+    return normalizePhone(input, "RO");
+  }
+  return normalizeRomanianPhone(input);
 }
 
 /**

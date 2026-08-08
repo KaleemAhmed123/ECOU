@@ -3,7 +3,7 @@ import { PrismaClient, type ProductCategory } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { COUNTIES, COUNTY_ADJACENCY, CITIES } from "./data/geography";
 import { PRODUCTS, STAPLE_SLUGS } from "./data/products";
-import { normalizeRomanianPhone } from "../src/lib/phone.ts";
+import { configuredDemoPhones, normalizeProducerPhone } from "../src/lib/phone.ts";
 
 // Prisma 7 has no implicit datasource — the client only connects through a
 // driver adapter, so the seed builds its own rather than importing the app's
@@ -121,6 +121,7 @@ async function main() {
   await prisma.product.createMany({
     data: PRODUCTS.map((p) => ({
       name: p.name,
+      nameRo: p.nameRo,
       slug: p.slug,
       category: p.category as ProductCategory,
       aliases: p.aliases,
@@ -200,33 +201,45 @@ async function main() {
   // The live-demo producer: if DEMO_PHONE_NUMBER is set, plant a producer with
   // that real number in every demo city, stocking a broad catalog. Whatever the
   // client asks for on stage, this one matches and a real phone buzzes.
-  const demoPhone = process.env.DEMO_PHONE_NUMBER?.trim();
+  // DEMO_PHONE_NUMBER may name several handsets, comma separated — typically the
+  // presenter's phone and the client's, so both buzz in the room. Each gets its
+  // own producer in each demo city, because one producer cannot have two phones
+  // and a search has to match all of them at once.
+  const demoPhones = configuredDemoPhones();
   const demoProducerNames = new Set<string>();
-  if (demoPhone) {
+  if (demoPhones.length) {
     for (const city of demoCities) {
       const c = cityBySlug.get(city.slug)!;
-      const name = `Ferma Model ${city.name}`;
-      demoProducerNames.add(name);
-      producers.push({
-        name,
-        contactName: "Demo Contact",
-        phone: demoPhone,
-        type: "DISTRIBUTOR", // carries both local and imported lines
-        cityId: c.id,
-        countyId: c.countyId,
+      demoPhones.forEach((phone, index) => {
+        // Numbered only when there is more than one, so the common case keeps
+        // the name the demo script already says out loud.
+        const name =
+          demoPhones.length === 1
+            ? `Ferma Model ${city.name}`
+            : `Ferma Model ${city.name} ${index + 1}`;
+        demoProducerNames.add(name);
+        producers.push({
+          name,
+          contactName: "Demo Contact",
+          phone,
+          type: "DISTRIBUTOR", // carries both local and imported lines
+          cityId: c.id,
+          countyId: c.countyId,
+        });
       });
     }
-    console.log(`Demo producers will use real number ${demoPhone}`);
+    console.log(
+      `Demo producers will use ${demoPhones.length} real number(s): ${demoPhones.join(", ")}`,
+    );
   } else {
     console.log("DEMO_PHONE_NUMBER not set — all SMS will go through the mock provider.");
   }
 
   // Every seeded number must be a number Twilio could actually dial. The demo
-  // number is exempt: it is whatever the user put in .env and does not have to
-  // be Romanian.
+  // number is the one allowed exception, and `normalizeProducerPhone` is where
+  // that exception lives — the admin form applies exactly the same rule.
   for (const p of producers) {
-    if (demoPhone && p.phone === demoPhone) continue;
-    const check = normalizeRomanianPhone(p.phone);
+    const check = normalizeProducerPhone(p.phone, demoPhones);
     if (!check.valid || !check.isMobile) {
       throw new Error(`Seed produced an undialable number for ${p.name}: ${p.phone} — ${check.reason}`);
     }
