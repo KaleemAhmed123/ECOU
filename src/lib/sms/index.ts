@@ -17,7 +17,8 @@ import { prisma } from "../prisma.ts";
 import { configuredDemoPhones, matchesAnyPhone } from "../phone.ts";
 import type { SendRequest, SendResult, SmsProvider } from "./provider.ts";
 import { MockSmsProvider } from "./mock.ts";
-import { TwilioSmsProvider, type Channel } from "./twilio.ts";
+import { TwilioSmsProvider } from "./twilio.ts";
+import { WhatsAppCloudProvider } from "./whatsapp-cloud.ts";
 
 export type { SendRequest, SendResult, SmsProvider } from "./provider.ts";
 export { composeSms, segmentCount, smsLocale } from "./message.ts";
@@ -31,6 +32,12 @@ export { composeSms, segmentCount, smsLocale } from "./message.ts";
  * decide what may be saved. Sharing it is the point: if the two ever disagreed,
  * a producer the form happily accepted would quietly receive a mock in the
  * middle of a live demo, and nothing on screen would say so.
+ *
+ * The real half arrives as a factory rather than an instance so that a missing
+ * DEMO_PHONE_NUMBER is reported before the vendor's own credential check runs.
+ * Constructed eagerly, whichever provider threw first would decide the error
+ * message, and "TWILIO_AUTH_TOKEN is missing" is a poor way to learn that no
+ * handset was nominated.
  */
 class HybridSmsProvider implements SmsProvider {
   readonly name = "hybrid";
@@ -39,15 +46,15 @@ class HybridSmsProvider implements SmsProvider {
   private mock: SmsProvider;
   private demoPhones: string[];
 
-  constructor(channel: Channel = "sms") {
+  constructor(makeReal: () => SmsProvider) {
     this.demoPhones = configuredDemoPhones();
     if (!this.demoPhones.length) {
       throw new Error(
-        `SMS_PROVIDER=hybrid needs DEMO_PHONE_NUMBER — those are the handsets that ring ` +
+        `A hybrid SMS_PROVIDER needs DEMO_PHONE_NUMBER — those are the handsets that ring ` +
           `during the demo. Set it and reseed, or add a producer carrying one in /admin.`,
       );
     }
-    this.real = new TwilioSmsProvider(channel);
+    this.real = makeReal();
     this.mock = new MockSmsProvider();
   }
 
@@ -65,6 +72,10 @@ export function getSmsProvider(): SmsProvider {
   // Spelled out rather than composed from two settings. "hybrid-whatsapp" says
   // exactly what will happen; a SMS_PROVIDER plus a separate SMS_CHANNEL would
   // let the two drift into a combination nobody meant to configure.
+  //
+  // The Meta values name the vendor, not the channel, because "whatsapp" was
+  // already taken by Twilio-over-WhatsApp. Two providers reach the same network
+  // by different routes, and SmsLog has to be able to say which one delivered.
   switch ((process.env.SMS_PROVIDER || "mock").toLowerCase().trim()) {
     case "twilio":
       provider = new TwilioSmsProvider("sms");
@@ -72,11 +83,17 @@ export function getSmsProvider(): SmsProvider {
     case "whatsapp":
       provider = new TwilioSmsProvider("whatsapp");
       break;
+    case "meta-whatsapp":
+      provider = new WhatsAppCloudProvider();
+      break;
     case "hybrid":
-      provider = new HybridSmsProvider("sms");
+      provider = new HybridSmsProvider(() => new TwilioSmsProvider("sms"));
       break;
     case "hybrid-whatsapp":
-      provider = new HybridSmsProvider("whatsapp");
+      provider = new HybridSmsProvider(() => new TwilioSmsProvider("whatsapp"));
+      break;
+    case "hybrid-meta-whatsapp":
+      provider = new HybridSmsProvider(() => new WhatsAppCloudProvider());
       break;
     default:
       provider = new MockSmsProvider();
