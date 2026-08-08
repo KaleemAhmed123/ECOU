@@ -82,7 +82,7 @@ body is stripped to plain ASCII on the way out: *lângă* costs three GSM segmen
 | Database | PostgreSQL via Supabase, Prisma 7 with the `pg` driver adapter |
 | Speech + extraction | Google Gemini (native audio) |
 | Speech output | Browser `SpeechSynthesis` — no API, no cost |
-| SMS | Twilio, behind a provider interface with a mock driver |
+| SMS / WhatsApp | Meta WhatsApp Cloud API and Twilio, behind one provider interface with a mock driver |
 | Hosting | Vercel |
 
 ---
@@ -111,9 +111,10 @@ npm run dev
 
 | Variable | Effect |
 |---|---|
-| `SMS_PROVIDER` | `mock` (default, logs only) · `twilio` (all real) · `hybrid` (real to your phone, mock for the rest) |
+| `SMS_PROVIDER` | `mock` (default, logs only) · `twilio` / `whatsapp` / `meta-whatsapp` (all real) · `hybrid` / `hybrid-whatsapp` / `hybrid-meta-whatsapp` (real to your phone, mock for the rest) |
 | `DEMO_PHONE_NUMBER` | Seeds a producer carrying this number in **every** demo city, so whatever is asked for on stage, this handset buzzes |
-| `TWILIO_*` | Account SID, auth token, from-number |
+| `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_ACCESS_TOKEN` | Meta's Cloud API — **the free route, and the only one proven end to end.** See `.env.example` |
+| `TWILIO_*` | Account SID, auth token, from-number. A Twilio *trial* cannot send a custom body on either channel; these need a funded account |
 | `DEFAULT_LOCALE` | Interface language when the visitor has expressed no preference. `ro` by default |
 | `SMS_LOCALE` | Language of the farmer's message. `ro` by default — set `en` only to demo to an audience that must read it |
 
@@ -127,15 +128,27 @@ npm run dev
 | `CAPTCHA_SECRET` | generated per process | Signs the arithmetic challenge on the confirmation screen |
 
 Setting `DEMO_PHONE_NUMBER` requires a reseed — the demo producer is created by
-the seed, not at runtime. The number is stored exactly as written, so it does
-not have to be Romanian.
+the seed, not at runtime, and only in the eight `demo: true` cities. The number
+is stored exactly as written, so it does not have to be Romanian. To ring a
+handset in some *other* city, add one producer in `/admin` instead of reseeding.
 
-> **Before relying on live SMS to an Indian (+91) number:** send one real test
-> message early. India's TRAI/DLT rules mean A2P traffic from an international
-> Twilio long code is routinely filtered by Indian carriers, and it fails
-> *silently* — Twilio reports the message accepted and it never arrives. If that
-> happens, Twilio's WhatsApp sandbox reaches India reliably and sits behind the
-> same `SmsProvider` interface.
+> **Which provider actually works, tested rather than assumed.** A Twilio
+> **trial** cannot send this app's message on any channel: SMS rejects anything
+> that is not a canned Twilio template, and WhatsApp answers `ContentSid
+> Required` even seconds into an open conversation window. Both are business
+> rules, not credentials, and only money moves them.
+>
+> `meta-whatsapp` — Meta's Cloud API direct — is the free route, and the one
+> proven end to end on 2026-08-08: the app's real body arrived on a +91 handset
+> with `provider=meta-whatsapp` in `SmsLog`. It needs no business verification
+> and costs nothing. Its two constraints are the recipient allow-list (5 numbers)
+> and the 24-hour customer service window; `.env.example` explains both.
+>
+> India's TRAI/DLT regime is irrelevant on that route — it governs A2P SMS over
+> carrier networks, and WhatsApp is OTT. It is very relevant to plain SMS, where
+> an international long code is routinely filtered *silently*: the provider
+> reports the message accepted and it never arrives. Never treat "accepted" as
+> "delivered" on any channel; only a handset settles it.
 
 ---
 
