@@ -10,9 +10,17 @@
 //  - The phone number is never asked for by voice. Spoken digits are the single
 //    worst thing STT does, and a wrong digit fails silently — the SMS sends, the
 //    farmer calls, nobody answers. It is typed on the confirmation screen.
+//
+// The questions are spoken in the buyer's own language: a Romanian buyer who
+// said "am nevoie de mere" and is answered in English has been told, in the
+// clearest possible way, that the system is not for them.
 
+// `product-label` rather than `catalog` deliberately: catalog.ts imports Prisma,
+// and this module has no business dragging a database client into a unit test.
 import type { Catalog } from "./catalog.ts";
+import { productNameLower } from "./product-label.ts";
 import type { ExtractionFields } from "./extract.ts";
+import { fmt, getDictionary, type Locale } from "./i18n/index.ts";
 
 export type MissingField = "product" | "location" | "quantity" | "phone";
 
@@ -47,10 +55,13 @@ const VOICE_ASKABLE: MissingField[] = ["product", "location", "quantity"];
 export function nextQuestion(
   fields: Partial<ExtractionFields>,
   catalog: Catalog,
+  locale: Locale = "en",
 ): { field: MissingField; question: string } | null {
   const missing = missingFields(fields).filter((f) => VOICE_ASKABLE.includes(f));
   const field = missing[0];
   if (!field) return null;
+
+  const d = getDictionary(locale);
 
   switch (field) {
     case "product": {
@@ -60,26 +71,24 @@ export function nextQuestion(
       return {
         field,
         question: heard
-          ? `Sorry, I could not find ${heard} in our catalogue. Which produce are you looking for?`
-          : "What produce are you looking for?",
+          ? fmt(d.questions.productHeard, { heard }, locale)
+          : d.questions.product,
       };
     }
     case "location":
-      return {
-        field,
-        question: "Which city or county should I search in?",
-      };
+      return { field, question: d.questions.location };
     case "quantity": {
       // "How much tomatoes" — product names are plural, so "how much" is wrong
       // and it is said out loud. "How many kilos of" is grammatical for every
       // product in the catalog and nudges toward a unit; a buyer who wants
-      // crates still says crates, and the model takes the unit as spoken.
+      // crates still says crates, and the model takes the unit as spoken. The
+      // Romanian phrasing does the same job with "de câte kilograme de".
       const product = fields.productId != null ? catalog.productById.get(fields.productId) : null;
       return {
         field,
         question: product
-          ? `How many kilos of ${product.name.toLowerCase()} do you need?`
-          : "How much do you need?",
+          ? fmt(d.questions.quantity, { product: productNameLower(product, locale) }, locale)
+          : d.questions.quantityGeneric,
       };
     }
     default:
@@ -95,15 +104,22 @@ export function summarySentence(
   fields: Partial<ExtractionFields>,
   catalog: Catalog,
   quantityText: string,
+  locale: Locale = "en",
 ): string {
+  const d = getDictionary(locale);
   const product = fields.productId != null ? catalog.productById.get(fields.productId) : null;
   const city = fields.cityId != null ? catalog.cityById.get(fields.cityId) : null;
   const county = fields.countyId != null ? catalog.countyById.get(fields.countyId) : null;
-  const place = city ? city.name : county ? `${county.name} county` : "your area";
+
+  const place = city
+    ? city.name
+    : county
+      ? fmt(d.questions.summaryCountySuffix, { county: county.name }, locale)
+      : d.questions.summaryPlaceFallback;
 
   const what = product
-    ? `${quantityText} of ${product.name.toLowerCase()}`
+    ? `${quantityText} ${locale === "ro" ? "de" : "of"} ${productNameLower(product, locale)}`
     : quantityText;
 
-  return `Looking for ${what} near ${place}. Check the details and send when you are ready.`;
+  return fmt(d.questions.summary, { what, place }, locale);
 }

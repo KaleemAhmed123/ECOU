@@ -11,10 +11,12 @@
 
 import { prisma } from "./prisma.ts";
 import type { Catalog } from "./catalog.ts";
+import { productName } from "./product-label.ts";
 import type { ExtractionFields } from "./extract.ts";
 import { resolveQuantity, formatQuantity } from "./units.ts";
 import { blockingFields, isDispatchable } from "./validation.ts";
 import { normalizePhone, type RegionCode } from "./phone.ts";
+import { isLocale, type Locale } from "./i18n/index.ts";
 import type { Prisma, RequestStatus } from "@prisma/client";
 
 /** How many times we will ask a follow-up question before giving up and
@@ -37,6 +39,9 @@ export function mergeFields(
 
   return {
     transcript: [prior.transcript, next.transcript].filter(Boolean).join(" ").trim(),
+    // The latest round wins: a buyer who answered the first question in English
+    // and the second in Romanian should be spoken to in Romanian from here.
+    language: next.language ?? prior.language ?? "en",
     productId: pick("productId"),
     rawProductText: pick("rawProductText"),
     quantity: pick("quantity"),
@@ -61,6 +66,7 @@ function toColumns(fields: Partial<ExtractionFields>): Prisma.BuyerRequestUpdate
   const { quantityKg } = resolveQuantity(fields.quantity, fields.unit);
   return {
     transcript: fields.transcript ?? null,
+    language: fields.language ?? "en",
     productId: fields.productId ?? null,
     rawProductText: fields.rawProductText ?? null,
     quantity: fields.quantity ?? null,
@@ -113,6 +119,7 @@ export async function updateRequest(
 /** Read a request back as extraction fields, for merging the next round onto. */
 export function fieldsFromRequest(r: {
   transcript: string | null;
+  language?: string | null;
   productId: number | null;
   rawProductText: string | null;
   quantity: number | null;
@@ -128,6 +135,7 @@ export function fieldsFromRequest(r: {
 }): Partial<ExtractionFields> {
   return {
     transcript: r.transcript ?? "",
+    language: isLocale(r.language) ? r.language : "en",
     productId: r.productId,
     rawProductText: r.rawProductText,
     quantity: r.quantity,
@@ -151,6 +159,7 @@ export function toClientView(
   fields: Partial<ExtractionFields>,
   catalog: Catalog,
   buyerRegion: Exclude<RegionCode, "INTL"> = "RO",
+  locale: Locale = "en",
 ) {
   const product = fields.productId != null ? catalog.productById.get(fields.productId) : null;
   const city = fields.cityId != null ? catalog.cityById.get(fields.cityId) : null;
@@ -160,8 +169,9 @@ export function toClientView(
 
   return {
     transcript: fields.transcript ?? "",
+    language: fields.language ?? locale,
     productId: fields.productId ?? null,
-    productName: product?.name ?? null,
+    productName: product ? productName(product, locale) : null,
     rawProductText: fields.rawProductText ?? null,
     quantity: fields.quantity ?? null,
     unit: resolution.canonicalUnit,

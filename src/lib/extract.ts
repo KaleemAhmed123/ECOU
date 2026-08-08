@@ -25,9 +25,16 @@ import {
   countyPromptBlock,
 } from "./catalog.ts";
 import { CANONICAL_UNITS } from "./units.ts";
+import { isLocale, type Locale } from "./i18n/index.ts";
 
 export type ExtractionFields = {
   transcript: string;
+  /**
+   * The language the buyer actually spoke, which is not necessarily the one the
+   * interface is in — a Romanian speaker who lands on the English page still
+   * speaks Romanian, and the follow-up question has to switch to meet them.
+   */
+  language: Locale;
   productId: number | null;
   rawProductText: string | null;
   quantity: number | null;
@@ -53,6 +60,7 @@ export type ExtractionResult = {
 // numbers both still happen.
 const ExtractionSchema = z.object({
   transcript: z.string().default(""),
+  language: z.string().nullable().default(null),
   productId: z.number().int().nullable().default(null),
   rawProductText: z.string().nullable().default(null),
   quantity: z.number().nullable().default(null),
@@ -72,7 +80,13 @@ const responseSchema = {
   properties: {
     transcript: {
       type: Type.STRING,
-      description: "Verbatim transcription of everything the buyer said.",
+      description:
+        "Verbatim transcription of everything the buyer said, in the language they said it.",
+    },
+    language: {
+      type: Type.STRING,
+      nullable: true,
+      description: "'ro' if the buyer spoke Romanian, 'en' if English.",
     },
     productId: {
       type: Type.INTEGER,
@@ -125,7 +139,12 @@ const responseSchema = {
   required: ["transcript", "confidence"],
 };
 
-function systemInstruction(catalog: Catalog): string {
+function systemInstruction(catalog: Catalog, uiLocale: Locale): string {
+  const expectation =
+    uiLocale === "ro"
+      ? "The interface is in Romanian, so Romanian is the more likely language — but do not assume it."
+      : "The interface is in English, so English is the more likely language — but do not assume it.";
+
   return `You take a voice message from a produce buyer in Romania and turn it into a
 structured purchase request. You are the only step between what someone said out
 loud and an SMS that goes to a real farmer, so accuracy matters more than
@@ -157,15 +176,35 @@ RULES
    Ahmed", "my name is Ion". The name only, no greeting and no title. Null if
    they never say it. This is the name the farmer sees, so do not guess at it.
 
-7. transcript is verbatim, including the parts you could not map to anything.
+7. transcript is verbatim, in the language it was spoken, with Romanian
+   diacritics written properly: "Timișoara", not "Timisoara". Include the parts
+   you could not map to anything.
 
-8. Buyers speak English. Some product and place names will still be Romanian —
-   the catalog lists those spellings as aliases.
+8. LANGUAGE. Buyers speak Romanian or English, and you must handle both equally
+   well. ${expectation}
+   Set \`language\` to "ro" or "en" for what was actually spoken. Mixed speech —
+   an English sentence with Romanian produce names, or the reverse — is normal
+   here; report the language of the sentence, not of the produce word.
+   The catalog below gives each product's English and Romanian names, so both
+   "I need apples" and "am nevoie de mere" resolve to the same id.
+
+9. ROMANIAN NUMBERS AND UNITS. Romanian spoken quantities are written out in
+   full and must become digits: "zece" = 10, "douăzeci" = 20, "o sută" = 100,
+   "o sută cincizeci" = 150, "jumătate de tonă" = quantity 0.5 unit "t",
+   "o mie" = 1000. "kilograme", "kile" and "kg" are all the unit "kg". A "ladă"
+   (plural "lăzi") is a crate: unit "crate". A "chintal" is unit "quintal".
+   Still no arithmetic — "două lăzi și jumătate" is quantity 2.5, unit "crate",
+   because that is reading a number, not computing one.
+
+10. Romanian place names are frequently mis-heard. Match against the CITIES and
+   COUNTIES lists below by sound as well as spelling, and return the id — but if
+   two entries are equally plausible, return null and let the follow-up question
+   settle it. Guessing between Bacău and Bihor is worse than asking.
 
 CANONICAL UNITS
 ${CANONICAL_UNITS.join(", ")}
 
-PRODUCTS  (id, name, category)
+PRODUCTS  (id, English name / Romanian name, category)
 ${productPromptBlock(catalog)}
 
 CITIES  (id, name, county)
@@ -189,6 +228,7 @@ function priorBlock(prior: Partial<ExtractionFields>): string {
     prior.buyerPhone ? `buyerPhone: ${prior.buyerPhone}` : null,
     prior.buyerName ? `buyerName: ${prior.buyerName}` : null,
     prior.variety ? `variety: ${prior.variety}` : null,
+    prior.language ? `language: ${prior.language}` : null,
   ].filter(Boolean);
 
   if (!known.length) return "";
@@ -206,7 +246,11 @@ ${known.join("\n")}`;
  * always implies its own county. This is the layer that lets the rest of the
  * codebase treat a non-null productId as certainly real.
  */
-function sanitize(parsed: z.infer<typeof ExtractionSchema>, catalog: Catalog): ExtractionFields {
+function sanitize(
+  parsed: z.infer<typeof ExtractionSchema>,
+  catalog: Catalog,
+  uiLocale: Locale,
+): ExtractionFields {
   const productId =
     parsed.productId != null && catalog.productById.has(parsed.productId)
       ? parsed.productId
@@ -220,8 +264,14 @@ function sanitize(parsed: z.infer<typeof ExtractionSchema>, catalog: Catalog): E
   // A city is the more specific signal, so it wins if the two disagree.
   if (city) countyId = city.countyId;
 
+  // A model that answers "romanian" or "ro-RO" instead of "ro" should not cost
+  // the buyer their language; anything unrecognisable falls back to the UI.
+  const reported = parsed.language?.trim().toLowerCase().slice(0, 2);
+  const language: Locale = isLocale(reported) ? reported : uiLocale;
+
   return {
     transcript: parsed.transcript.trim(),
+    language,
     productId,
     rawProductText: parsed.rawProductText?.trim() || null,
     quantity: parsed.quantity != null && parsed.quantity > 0 ? parsed.quantity : null,
@@ -336,6 +386,7 @@ async function run(
   input: ExtractInput,
   catalog: Catalog,
   prior: Partial<ExtractionFields> = {},
+  uiLocale: Locale = "en",
 ): Promise<ExtractionResult> {
   const parts =
     input.kind === "audio"
@@ -347,7 +398,7 @@ async function run(
 
   const model = process.env.GEMINI_MODEL || DEFAULT_MODEL;
   const config = {
-    systemInstruction: systemInstruction(catalog) + priorBlock(prior),
+    systemInstruction: systemInstruction(catalog, uiLocale) + priorBlock(prior),
     responseMimeType: "application/json",
     responseSchema,
     // Extraction is a reading task, not a reasoning one. Temperature 0 keeps a
@@ -396,7 +447,7 @@ async function run(
     throw new ExtractionError(`Extraction failed validation: ${parsed.error.message}`, json);
   }
 
-  return { fields: sanitize(parsed.data, catalog), raw: json };
+  return { fields: sanitize(parsed.data, catalog, uiLocale), raw: json };
 }
 
 export function extractFromAudio(
@@ -404,14 +455,16 @@ export function extractFromAudio(
   mimeType: string,
   catalog: Catalog,
   prior: Partial<ExtractionFields> = {},
+  uiLocale: Locale = "en",
 ): Promise<ExtractionResult> {
-  return run({ kind: "audio", data: audioBase64, mimeType }, catalog, prior);
+  return run({ kind: "audio", data: audioBase64, mimeType }, catalog, prior, uiLocale);
 }
 
 export function extractFromText(
   text: string,
   catalog: Catalog,
   prior: Partial<ExtractionFields> = {},
+  uiLocale: Locale = "en",
 ): Promise<ExtractionResult> {
-  return run({ kind: "text", text }, catalog, prior);
+  return run({ kind: "text", text }, catalog, prior, uiLocale);
 }
