@@ -1,15 +1,21 @@
-// SMS provider interface.
+// Message provider interface.
 //
-// Three implementations sit behind this, chosen by SMS_PROVIDER:
+// Chosen by SMS_PROVIDER:
 //
-//   mock    nothing leaves the machine; every send is logged to the database
-//   twilio  every matched producer gets a real message
-//   hybrid  real message to DEMO_PHONE_NUMBER, mock for everyone else
+//   mock             nothing leaves the machine; every send is logged to the database
+//   twilio           real SMS to every matched producer
+//   whatsapp         real WhatsApp message to every matched producer
+//   hybrid           real SMS to DEMO_PHONE_NUMBER, mock for everyone else
+//   hybrid-whatsapp  real WhatsApp to DEMO_PHONE_NUMBER, mock for everyone else
 //
-// hybrid is the one that matters. A demo needs a phone to actually buzz in the
-// room, but texting 76 seeded farmers who do not exist is both pointless and
-// billable. So the seed plants a producer carrying the demo number in every demo
-// city, that one send goes out for real, and the rest are logged.
+// The hybrid pair is what matters. A demo needs a phone to actually buzz in the
+// room, but messaging 132 seeded farmers who do not exist is both pointless and
+// billable. So the seed plants a producer carrying each demo number in every
+// demo city, those sends go out for real, and the rest are logged.
+//
+// WhatsApp exists because a Twilio *trial* account cannot send a custom SMS body
+// at all — see the note at the top of twilio.ts. It is the only free way to get
+// this app's real message onto a real handset.
 //
 // A provider never throws for a single failed recipient. One bad number must not
 // abort the other seventy-five sends, so failures come back as a per-recipient
