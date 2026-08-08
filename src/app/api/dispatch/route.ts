@@ -13,12 +13,17 @@
 
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getCatalog } from "@/lib/catalog";
+import { getCatalog, productNameLower } from "@/lib/catalog";
 import { prisma } from "@/lib/prisma";
 import { findProducers, toBuyerView } from "@/lib/matching";
 import { normalizePhone, configuredBuyerRegion } from "@/lib/phone";
 import { resolveQuantity } from "@/lib/units";
-import { checkCaps, composeSms, dispatch } from "@/lib/sms";
+import { checkCaps, composeSms, dispatch, smsLocale } from "@/lib/sms";
+import { productName } from "@/lib/product-label";
+import { isChallengeEnabled, verifyChallenge } from "@/lib/challenge";
+import { checkDispatchRate, clientIp } from "@/lib/rate-limit";
+import { fmt, getDictionary } from "@/lib/i18n";
+import { getLocale } from "@/lib/i18n/server";
 
 const Body = z.object({
   requestId: z.string().min(1),
@@ -32,18 +37,23 @@ const Body = z.object({
   buyerName: z.string().max(60).nullable().optional(),
   buyerPhone: z.string().min(1),
   sessionId: z.string().nullable().optional(),
+  challengeToken: z.string().nullable().optional(),
+  challengeAnswer: z.string().max(8).nullable().optional(),
 });
 
 export async function POST(request: Request) {
+  const locale = await getLocale();
+  const d = getDictionary(locale);
+
   let parsed;
   try {
     parsed = Body.safeParse(await request.json());
   } catch {
-    return NextResponse.json({ error: "Expected JSON." }, { status: 400 });
+    return NextResponse.json({ error: d.errors.expectedJson }, { status: 400 });
   }
   if (!parsed.success) {
     return NextResponse.json(
-      { error: "Some details are missing or malformed.", issues: parsed.error.issues },
+      { error: d.errors.malformed, issues: parsed.error.issues },
       { status: 400 },
     );
   }
@@ -55,7 +65,7 @@ export async function POST(request: Request) {
 
     const product = catalog.productById.get(body.productId);
     if (!product) {
-      return NextResponse.json({ error: "That product is not in the catalogue." }, { status: 400 });
+      return NextResponse.json({ error: d.errors.unknownProduct }, { status: 400 });
     }
 
     const city = body.cityId != null ? catalog.cityById.get(body.cityId) ?? null : null;
@@ -67,7 +77,7 @@ export async function POST(request: Request) {
           : null;
 
     if (!county) {
-      return NextResponse.json({ error: "Choose a city or a county first." }, { status: 400 });
+      return NextResponse.json({ error: d.errors.noPlace }, { status: 400 });
     }
 
     // The buyer's number is the entire point of the message. A landline or a
@@ -75,20 +85,50 @@ export async function POST(request: Request) {
     const phone = normalizePhone(body.buyerPhone, configuredBuyerRegion());
     if (!phone.valid || !phone.isMobile) {
       return NextResponse.json(
-        { error: phone.reason ?? "That phone number does not look right." },
+        { error: phone.reason ?? d.errors.badPhone },
         { status: 400 },
       );
     }
 
     const existing = await prisma.buyerRequest.findUnique({ where: { id: body.requestId } });
     if (!existing) {
-      return NextResponse.json({ error: "That request has expired." }, { status: 404 });
+      return NextResponse.json({ error: d.errors.requestExpired }, { status: 404 });
     }
     if (existing.status === "DISPATCHED") {
       // Double-submit, or a refresh. Never send the same request twice.
       return NextResponse.json(
-        { error: "This request has already been sent.", alreadySent: true },
+        { error: d.errors.alreadySent, alreadySent: true },
         { status: 409 },
+      );
+    }
+
+    // The challenge is checked before the search rather than after: a bot
+    // should not be able to use this endpoint as a free producer-lookup API.
+    //
+    // Skipped entirely while ENABLE_CAPTCHA is off — and skipped *here*, on the
+    // server, not merely hidden on the client. A gate that the browser can
+    // decline to render is not a gate.
+    if (isChallengeEnabled()) {
+      const challenge = verifyChallenge(body.challengeToken, body.challengeAnswer);
+      if (!challenge.ok) {
+        return NextResponse.json(
+          {
+            error:
+              challenge.reason === "expired" ? d.errors.captchaExpired : d.errors.captchaFailed,
+            challengeFailed: true,
+          },
+          { status: 400 },
+        );
+      }
+    }
+
+    // Counted only now, so a mistyped phone number or a failed sum does not
+    // burn one of the buyer's three attempts for the hour.
+    const rate = checkDispatchRate(clientIp(request));
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: d.errors.rateLimited },
+        { status: 429, headers: { "retry-after": String(rate.retryAfterSeconds) } },
       );
     }
 
@@ -105,7 +145,11 @@ export async function POST(request: Request) {
         sent: 0,
         matched: 0,
         matches: [],
-        message: `No producers listed ${product.name.toLowerCase()} near ${county.name}.`,
+        message: fmt(
+          d.errors.noProducers,
+          { product: productNameLower(product, locale), county: county.name },
+          locale,
+        ),
       });
     }
 
@@ -116,8 +160,13 @@ export async function POST(request: Request) {
 
     const { quantityKg } = resolveQuantity(body.quantity, body.unit);
 
+    // The farmer's language, not the buyer's — the recipient is a Romanian
+    // farm regardless of which language the request was made in.
+    const forFarmer = smsLocale();
+
     const smsBody = composeSms({
-      productName: product.name,
+      locale: forFarmer,
+      productName: productName(product, forFarmer),
       variety: body.variety,
       quantity: body.quantity,
       unit: body.unit,
@@ -169,6 +218,6 @@ export async function POST(request: Request) {
     });
   } catch (err) {
     console.error("[api/dispatch]", err);
-    return NextResponse.json({ error: "The dispatch failed. Nothing was sent." }, { status: 500 });
+    return NextResponse.json({ error: d.errors.dispatchFailed }, { status: 500 });
   }
 }

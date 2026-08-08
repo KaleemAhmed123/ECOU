@@ -11,6 +11,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getCatalog } from "@/lib/catalog";
 import { findProducers, toBuyerView } from "@/lib/matching";
+import { getDictionary } from "@/lib/i18n";
+import { getLocale } from "@/lib/i18n/server";
 
 const Body = z.object({
   productId: z.number().int().nullable(),
@@ -19,14 +21,16 @@ const Body = z.object({
 });
 
 export async function POST(request: Request) {
+  const d = getDictionary(await getLocale());
+
   let parsed;
   try {
     parsed = Body.safeParse(await request.json());
   } catch {
-    return NextResponse.json({ error: "Expected JSON." }, { status: 400 });
+    return NextResponse.json({ error: d.errors.expectedJson }, { status: 400 });
   }
   if (!parsed.success) {
-    return NextResponse.json({ error: "Malformed request." }, { status: 400 });
+    return NextResponse.json({ error: d.errors.malformed }, { status: 400 });
   }
 
   const { productId, cityId, countyId } = parsed.data;
@@ -52,6 +56,6 @@ export async function POST(request: Request) {
     });
   } catch (err) {
     console.error("[api/preview]", err);
-    return NextResponse.json({ error: "Could not search for producers." }, { status: 500 });
+    return NextResponse.json({ error: d.errors.searchFailed }, { status: 500 });
   }
 }
