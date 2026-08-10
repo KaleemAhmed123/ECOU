@@ -263,8 +263,11 @@ async function main() {
 
     let pool;
     if (isDemo) {
-      // Broad coverage so the live-SMS producer matches almost any query.
-      pool = [...sample(localProducts, 22), ...importedProducts];
+      // Full coverage so the live-SMS producer matches ANY query the client
+      // asks on stage. Sampling 22 of ~55 local products left it missing 60% of
+      // them — the flagship "golden apples" demo among them — which is the exact
+      // opposite of this producer's whole purpose.
+      pool = [...localProducts, ...importedProducts];
     } else if (p.type === "DISTRIBUTOR") {
       pool = [...importedProducts, ...sample(localProducts, 4)];
     } else {
