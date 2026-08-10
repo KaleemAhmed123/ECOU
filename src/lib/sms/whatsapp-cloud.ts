@@ -166,6 +166,10 @@ export class WhatsAppCloudProvider implements SmsProvider {
       // The wamid is the handle a delivery webhook would later refer to, so it
       // is worth keeping even though this app has no webhook.
       const id = (payload as CloudSuccess).messages?.[0]?.id;
+      // Mirror the mock provider's line so a real run is legible in the same
+      // dev output. "accepted" not "delivered" — that is all Meta promises here
+      // without a webhook.
+      console.log(`[sms:${this.name}] → ${request.to}  accepted${id ? ` (wamid ${id})` : ""}`);
       return { to: request.to, ok: true, providerId: id, provider: this.name };
     } catch (err) {
       // A network fault or the 15s timeout. Same contract as every other
